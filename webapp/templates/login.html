@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Log in · Cold-Chain Tracker{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <form method="post" class="card login">
+    <h1>Sign in</h1>
+    <p class="muted">Use your database account. The password is verified by PostgreSQL itself.</p>
+    {% if errors.form %}<div class="flash error">{{ errors.form }}</div>{% endif %}
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="username">Username</label>
+    <input id="username" name="username" value="{{ username }}" required autocomplete="username"
+           pattern="[a-z][a-z0-9_]{2,40}" maxlength="41" title="lowercase letters, digits and _"
+           class="{{ 'invalid' if errors.username }}">
+    {% if errors.username %}<div class="err">{{ errors.username }}</div>{% endif %}
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password"
+           maxlength="100" class="{{ 'invalid' if errors.password }}">
+    {% if errors.password %}<div class="err">{{ errors.password }}</div>{% endif %}
+    <button class="btn primary full">Sign in</button>
+    <p class="hint">Demo users: admin_asha, insp_ravi, mfr_aurora, mfr_kestrel, trans_swiftcold, trans_frostline
+      (password <code>demo123</code>). 5 failed attempts lock the account for 5 minutes.</p>
+  </form>
+</div>
+{% endblock %}

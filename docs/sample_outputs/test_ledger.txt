@@ -1,0 +1,28 @@
+Pager usage is off.
+SET
+BEGIN
+psql:sql/tests/test_ledger.sql:24: NOTICE:  PASS L1: genesis ok, chain valid, every handoff/excursion has exactly one block
+DO
+psql:sql/tests/test_ledger.sql:36: NOTICE:  PASS L2: every row_hash recomputes; Merkle root 62d86a02dd80b746 ...
+DO
+psql:sql/tests/test_ledger.sql:53: NOTICE:  PASS L3: UPDATE blocked: ledger is append-only: UPDATE is not allowed (block 2)
+psql:sql/tests/test_ledger.sql:53: NOTICE:  PASS L3: DELETE blocked
+psql:sql/tests/test_ledger.sql:53: NOTICE:  PASS L3: TRUNCATE blocked
+psql:sql/tests/test_ledger.sql:53: NOTICE:  PASS L3: custody_handoffs is append-only too
+DO
+psql:sql/tests/test_ledger.sql:66: NOTICE:  PASS L4: rejected handoff (consumed batch) wrote no ledger block
+DO
+psql:sql/tests/test_ledger.sql:82: NOTICE:  PASS L5: new block links to previous tip and the chain stays valid
+DO
+psql:sql/tests/test_ledger.sql:96: NOTICE:  batch 453 released by user 2 (ledger test release)
+psql:sql/tests/test_ledger.sql:96: NOTICE:  PASS L6: quarantine + release produced QUARANTINE and QUARANTINE_RELEASE blocks
+DO
+ALTER TABLE
+UPDATE 1
+psql:sql/tests/test_ledger.sql:107: NOTICE:  PASS L7: edited block 10 detected: row_hash does not match recomputed hash (block content modified)
+DO
+UPDATE 1
+psql:sql/tests/test_ledger.sql:116: NOTICE:  PASS L7: edited+re-hashed block 10 detected at block 11: prev_hash does not match row_hash of previous block (chain link broken)
+DO
+ROLLBACK
+All ledger tests passed (transaction rolled back, database unchanged).

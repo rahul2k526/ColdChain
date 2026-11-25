@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+"""
+Cold-Chain Tracker -- web front end (Component 8: forms, security and validation).
+
+Run:   cd webapp && python app.py        then open http://localhost:5000
+Login: admin_asha / insp_ravi / mfr_aurora / mfr_kestrel / trans_swiftcold / trans_frostline  (password demo123)
+
+Security model (defence in depth):
+  1. Authentication is done by PostgreSQL itself: the password is checked by opening a real connection
+     as that role (SCRAM). The app never stores or compares passwords.
+  2. Every request runs inside a transaction as  SET LOCAL ROLE <user>,  through the "authenticator"
+     role cc_webapp (NOINHERIT, no privileges of its own) -> GRANTs and row-level security apply.
+  3. The app also checks the role before showing a page (route guard), so users only see allowed forms.
+  4. CSRF token on every POST, signed HttpOnly SameSite session cookie, 30-minute idle timeout,
+     lock-out after 5 failed logins, CSP / X-Frame-Options / nosniff headers.
+  5. All SQL is parameterised (no string concatenation) -> no SQL injection; Jinja auto-escaping -> no XSS.
+Validation is done in three layers: HTML5 attributes (browser), Python validators (server),
+and the database's own constraints and triggers (final authority; errors mapped to friendly messages).
+"""
+import datetime as dt
+import functools
+import os
+import re
+import secrets
+import time
+
+import psycopg2
+import psycopg2.extras
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+
+DB = dict(host=os.getenv("PGHOST", "localhost"), port=int(os.getenv("PGPORT", "5433")),
+          dbname=os.getenv("PGDATABASE", "coldchain"))
+AUTH_USER = os.getenv("CC_WEBAPP_USER", "cc_webapp")
+AUTH_PASSWORD = os.getenv("CC_WEBAPP_PASSWORD", "webapp_dev_only")
+
+app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=os.getenv("FLASK_SECRET_KEY", secrets.token_hex(32)),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "0") == "1",     # set 1 behind HTTPS
+    PERMANENT_SESSION_LIFETIME=dt.timedelta(minutes=30),
+)
+
+ROLE_OF = {}                       # username -> application role (cached after login)
+FAILED = {}                        # username -> [failures, locked_until]
+MAX_FAILS, LOCK_SECONDS = 5, 300
+USERNAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,40}$")
+BATCH_CODE_RE = re.compile(r"^[A-Z0-9-]{4,40}$")
+
+SQLSTATE_MESSAGES = {
+    "23505": "That value already exists (must be unique).",
+    "23514": "The database rejected the values (a business rule or CHECK constraint failed).",
+    "23503": "A referenced record does not exist.",
+    "42501": "You are not permitted to perform this action on that record.",
+    "02000": "Record not found or not visible to you.",
+    "P0002": "Record not found or not visible to you.",
+    "40001": "Another user changed this record at the same time. Please try again.",
+    "40P01": "Another user changed this record at the same time. Please try again.",
+}
+
+
+# --------------------------------------------------------------------------- database access
+def db_connect(user=None, password=None):
+    conn = psycopg2.connect(**DB, user=user or AUTH_USER, password=password or AUTH_PASSWORD,
+                            connect_timeout=5, application_name="coldchain-webapp")
+    conn.autocommit = False
+    return conn
+
+
+def get_db():
+    """One connection per request, already switched to the logged-in user's role."""
+    if "db" not in g:
+        g.db = db_connect()
+        with g.db.cursor() as cur:
+            cur.execute("SET search_path = coldchain, public")
+            if session.get("user"):
+                # Switch to the user's own database role (the server quotes the name; it was validated at
+                # login). The connection lives only for this request, so the role cannot leak elsewhere.
+                cur.execute("SELECT set_config('role', %s, false)", (session["user"],))
+        g.db.commit()
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(exc):
+    conn = g.pop("db", None)
+    if conn is not None:
+        if exc is None:
+            conn.commit()
+        else:
+            conn.rollback()
+        conn.close()
+
+
+def q(sql, params=(), one=False):
+    with get_db().cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(sql, params)
+        if cur.description is None:
+            return None
+        return cur.fetchone() if one else cur.fetchall()
+
+
+def friendly_db_error(e):
+    msg = SQLSTATE_MESSAGES.get(e.pgcode, "The database rejected the request.")
+    detail = (e.diag.message_primary or "").strip()
+    if e.pgcode in ("23514", "P0001", "02000") and detail:          # our own RAISE messages are user-readable
+        msg = detail[0].upper() + detail[1:] + "."
+    return msg
+
+
+# --------------------------------------------------------------------------- security helpers
+@app.before_request
+def security_checks():
+    session.permanent = True
+    if session.get("user"):
+        last = session.get("last_seen", 0)
+        if time.time() - last > 1800:
+            session.clear()
+            flash("Session expired. Please log in again.", "warning")
+            return redirect(url_for("login"))
+        session["last_seen"] = time.time()
+    if request.method == "POST":
+        token = request.form.get("csrf_token", "")
+        if not token or not secrets.compare_digest(token, session.get("csrf_token", "")):
+            abort(400, "Invalid or missing CSRF token")
+
+
+@app.after_request
+def security_headers(resp):
+    resp.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.context_processor
+def inject_globals():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_urlsafe(32)
+    return {"csrf_token": session["csrf_token"], "me": session.get("user"), "my_role": session.get("role")}
+
+
+def login_required(*roles):
+    def deco(view):
+        @functools.wraps(view)
+        def wrapper(*a, **kw):
+            if not session.get("user"):
+                return redirect(url_for("login", next=request.path))
+            if roles and session.get("role") not in roles:
+                abort(403)
+            return view(*a, **kw)
+        return wrapper
+    return deco
+
+
+# --------------------------------------------------------------------------- validators (server side)
+def v_required(form, field, label, errors, max_len=None):
+    val = (form.get(field) or "").strip()
+    if not val:
+        errors[field] = f"{label} is required."
+    elif max_len and len(val) > max_len:
+        errors[field] = f"{label} must be at most {max_len} characters."
+    return val
+
+
+def v_int(form, field, label, errors, lo, hi):
+    raw = (form.get(field) or "").strip()
+    try:
+        val = int(raw)
+    except ValueError:
+        errors[field] = f"{label} must be a whole number."
+        return None
+    if not lo <= val <= hi:
+        errors[field] = f"{label} must be between {lo:,} and {hi:,}."
+    return val
+
+
+def v_date(form, field, label, errors):
+    raw = (form.get(field) or "").strip()
+    try:
+        return dt.date.fromisoformat(raw)
+    except ValueError:
+        errors[field] = f"{label} must be a valid date (YYYY-MM-DD)."
+        return None
+
+
+def v_choice(form, field, label, errors, allowed):
+    val = (form.get(field) or "").strip()
+    if val not in allowed:
+        errors[field] = f"Please choose a valid {label.lower()}."
+        return None
+    return val
+
+
+# --------------------------------------------------------------------------- authentication
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    errors, username = {}, ""
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip().lower()
+        password = request.form.get("password") or ""
+        if not USERNAME_RE.match(username):
+            errors["username"] = "Username: 3-41 characters, lowercase letters, digits and _ only."
+        if not password:
+            errors["password"] = "Password is required."
+        fails, locked_until = FAILED.get(username, [0, 0])
+        if not errors and locked_until > time.time():
+            errors["form"] = f"Too many failed attempts. Try again in {int(locked_until - time.time()) // 60 + 1} min."
+        if not errors:
+            try:
+                user_conn = db_connect(username, password)        # PostgreSQL verifies the password
+            except psycopg2.OperationalError:
+                fails += 1
+                FAILED[username] = [fails, time.time() + LOCK_SECONDS if fails >= MAX_FAILS else 0]
+                errors["form"] = "Invalid username or password."        # same message for both cases
+            else:
+                FAILED.pop(username, None)
+                conn = user_conn                                  # look up the profile AS that user
+                with conn.cursor() as cur:
+                    cur.execute("""SELECT u.role_code, u.full_name, o.name FROM coldchain.app_users u
+                                   LEFT JOIN coldchain.organizations o ON o.org_id = u.org_id
+                                   WHERE u.username = %s AND u.is_active""", (username,))
+                    row = cur.fetchone()
+                conn.close()
+                if not row:
+                    errors["form"] = "This database login is not linked to an active application user."
+                else:
+                    session.clear()                                   # prevent session fixation
+                    session.update(user=username, role=row[0], full_name=row[1], org=row[2],
+                                   last_seen=time.time(), csrf_token=secrets.token_urlsafe(32))
+                    flash(f"Welcome, {row[1]}.", "success")
+                    nxt = request.args.get("next", "")
+                    return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("dashboard"))
+    return render_template("login.html", errors=errors, username=username)
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    flash("You have been logged out.", "success")
+    return redirect(url_for("login"))
+
+
+# --------------------------------------------------------------------------- dashboard
+@app.route("/")
+@login_required()
+def dashboard():
+    role = session["role"]
+    data = {}
+    if role in ("inspector", "admin"):
+        data["kpi"] = q("""SELECT (SELECT count(*) FROM batches WHERE status IN ('active','in_transit','delivered')) AS circulating,
+                                  (SELECT count(*) FROM v_at_risk_batches) AS at_risk,
+                                  (SELECT count(*) FROM batches WHERE status = 'quarantined') AS quarantined,
+                                  (SELECT is_valid FROM verify_ledger()) AS ledger_ok""", one=True)
+        data["at_risk"] = q("""SELECT batch_code, product, status, excursion_minutes, allowance_minutes,
+                                      exposure_ratio, risk_level, current_holder
+                               FROM v_at_risk_batches LIMIT 10""")
+        data["noncompliant"] = q("""SELECT facility, to_char(c.month, 'Mon YYYY') AS month_label, pct_in_range,
+                                           excursions, compliance_status
+                                    FROM mv_facility_compliance c WHERE compliance_status <> 'COMPLIANT'
+                                    ORDER BY c.month DESC, pct_in_range LIMIT 8""")
+    elif role == "transporter":
+        data["shipments"] = q("""SELECT shipment_code, status, origin, destination, n_batches, n_legs,
+                                        planned_departure, arrival_delay_h
+                                 FROM v_shipment_overview WHERE status <> 'delivered'
+                                 ORDER BY planned_departure LIMIT 15""")
+        data["kpi"] = q("""SELECT count(*) FILTER (WHERE status = 'delivered') AS delivered,
+                                  count(*) FILTER (WHERE status = 'in_transit') AS in_transit,
+                                  count(*) FILTER (WHERE status = 'planned') AS planned
+                           FROM shipments""", one=True)
+    else:
+        data["kpi"] = q("""SELECT count(*) AS total,
+                                  count(*) FILTER (WHERE status IN ('active','in_transit','delivered')) AS circulating,
+                                  count(*) FILTER (WHERE status = 'quarantined') AS quarantined
+                           FROM batches""", one=True)
+        data["batches"] = q("""SELECT batch_code, product, status, current_holder, expires_on
+                               FROM v_batch_current_status ORDER BY batch_id DESC LIMIT 12""")
+    return render_template("dashboard.html", data=data)
+
+
+# --------------------------------------------------------------------------- form 1: register batch
+@app.route("/batches/new", methods=["GET", "POST"])
+@login_required("manufacturer", "admin")
+def new_batch():
+    products = q("""SELECT p.product_id, p.name, p.class_code, o.name AS manufacturer
+                    FROM products p JOIN organizations o ON o.org_id = p.manufacturer_id
+                    WHERE p.manufacturer_id = coalesce(app_manufacturer_id(), p.manufacturer_id)
+                    ORDER BY o.name, p.name""")
+    today = dt.date.today()
+    form, errors = request.form, {}
+    if request.method == "POST":
+        code = v_required(form, "batch_code", "Batch code", errors, 40).upper()
+        if code and "batch_code" not in errors and not BATCH_CODE_RE.match(code):
+            errors["batch_code"] = "Batch code: 4-40 characters, A-Z, 0-9 and '-' only."
+        pid = v_choice(form, "product_id", "Product", errors, {str(p["product_id"]) for p in products})
+        qty = v_int(form, "quantity", "Quantity", errors, 1, 1_000_000)
+        mfd = v_date(form, "manufactured_on", "Manufacture date", errors)
+        exp = v_date(form, "expires_on", "Expiry date", errors)
+        if mfd and mfd > today:
+            errors["manufactured_on"] = "Manufacture date cannot be in the future."
+        if mfd and exp and exp <= mfd:
+            errors["expires_on"] = "Expiry date must be after the manufacture date."
+        if mfd and exp and exp > mfd + dt.timedelta(days=5 * 365):
+            errors["expires_on"] = "Shelf life over 5 years looks wrong; please check the expiry date."
+        if not errors:
+            try:
+                plant = q("""SELECT c.custodian_id FROM custodians c JOIN products p ON p.manufacturer_id = c.org_id
+                             WHERE p.product_id = %s AND c.facility_type = 'manufacturing_plant' LIMIT 1""",
+                          (pid,), one=True)
+                row = q("""INSERT INTO batches (batch_code, product_id, quantity, manufactured_on, expires_on)
+                           VALUES (%s, %s, %s, %s, %s) RETURNING batch_id""", (code, pid, qty, mfd, exp), one=True)
+                q("SELECT register_handoff(%s, NULL, %s, NULL, now(), true, 'released from production')",
+                  (row["batch_id"], plant["custodian_id"]))
+                get_db().commit()
+                flash(f"Batch {code} registered and sealed in the ledger.", "success")
+                return redirect(url_for("trace", code=code))
+            except psycopg2.Error as e:
+                get_db().rollback()
+                if e.pgcode == "23505":
+                    errors["batch_code"] = "This batch code already exists."
+                else:
+                    errors["form"] = friendly_db_error(e)
+    return render_template("batch_form.html", products=products, form=form, errors=errors,
+                           today=today.isoformat())
+
+
+# --------------------------------------------------------------------------- form 2: custody handoff
+PENDING_SQL = """
+WITH cur AS (
+  SELECT DISTINCT ON (h.batch_id) h.batch_id, h.to_custodian_id AS holder
+  FROM custody_handoffs h ORDER BY h.batch_id, h.handoff_at DESC, h.handoff_id DESC
+)
+SELECT b.batch_id, b.batch_code, p.name AS product, l.leg_id, s.shipment_code, l.leg_no,
+       cur.holder AS from_id, custodian_name(cur.holder) AS from_name,
+       CASE WHEN cur.holder = l.from_facility_id THEN l.vehicle_id ELSE l.to_facility_id END AS to_id,
+       custodian_name(CASE WHEN cur.holder = l.from_facility_id THEN l.vehicle_id ELSE l.to_facility_id END) AS to_name,
+       CASE WHEN cur.holder = l.from_facility_id THEN 'Load onto vehicle' ELSE 'Deliver to facility' END AS action
+FROM shipment_legs l
+JOIN shipments s        ON s.shipment_id = l.shipment_id
+JOIN shipment_batches sb ON sb.shipment_id = s.shipment_id
+JOIN batches b          ON b.batch_id = sb.batch_id AND b.status IN ('active','in_transit','delivered')
+JOIN products p         ON p.product_id = b.product_id
+JOIN cur                ON cur.batch_id = b.batch_id
+WHERE (cur.holder = l.from_facility_id AND NOT EXISTS
+         (SELECT 1 FROM custody_handoffs x WHERE x.batch_id = b.batch_id AND x.leg_id = l.leg_id))
+   OR cur.holder = l.vehicle_id AND EXISTS
+         (SELECT 1 FROM custody_handoffs x WHERE x.batch_id = b.batch_id AND x.leg_id = l.leg_id
+                                            AND x.to_custodian_id = l.vehicle_id)
+ORDER BY s.shipment_code, l.leg_no, b.batch_code
+LIMIT 200"""
+
+
+@app.route("/handoffs/new", methods=["GET", "POST"])
+@login_required("transporter", "admin")
+def new_handoff():
+    pending = q(PENDING_SQL)
+    options = {f"{r['batch_id']}:{r['leg_id']}:{r['from_id']}:{r['to_id']}": r for r in pending}
+    form, errors = request.form, {}
+    now = dt.datetime.now().replace(second=0, microsecond=0)
+    if request.method == "POST":
+        key = v_choice(form, "move", "Pending move", errors, set(options))
+        cond = v_choice(form, "condition_ok", "Package condition", errors, {"yes", "no"})
+        notes = (form.get("notes") or "").strip()
+        if len(notes) > 300:
+            errors["notes"] = "Notes must be at most 300 characters."
+        if cond == "no" and len(notes) < 5:
+            errors["notes"] = "Describe the problem (at least 5 characters) when the condition is not OK."
+        when_raw = (form.get("handoff_at") or "").strip()
+        try:
+            when = dt.datetime.fromisoformat(when_raw)
+            if when > now + dt.timedelta(minutes=5):
+                errors["handoff_at"] = "Handoff time cannot be in the future."
+            elif when < now - dt.timedelta(days=7):
+                errors["handoff_at"] = "Handoffs older than 7 days must be entered by an administrator."
+        except ValueError:
+            errors["handoff_at"] = "Please enter a valid date and time."
+        if not errors:
+            m = options[key]
+            try:
+                row = q("SELECT register_handoff(%s, %s, %s, %s, %s::timestamp AT TIME ZONE 'Asia/Kolkata', %s, %s) AS id",
+                        (m["batch_id"], m["from_id"], m["to_id"], m["leg_id"], when.isoformat(),
+                         cond == "yes", notes or None), one=True)
+                get_db().commit()
+                flash(f"Handoff {row['id']} recorded: {m['batch_code']} {m['from_name']} -> {m['to_name']} "
+                      f"(sealed in ledger).", "success")
+                return redirect(url_for("new_handoff"))
+            except psycopg2.Error as e:
+                get_db().rollback()
+                errors["form"] = friendly_db_error(e)
+    return render_template("handoff_form.html", pending=pending, form=form, errors=errors,
+                           now=now.strftime("%Y-%m-%dT%H:%M"))
+
+
+# --------------------------------------------------------------------------- form 3: quarantine / release
+@app.route("/quarantine", methods=["GET", "POST"])
+@login_required("inspector", "admin")
+def quarantine():
+    circulating = q("""SELECT b.batch_id, b.batch_code, p.name AS product, b.status,
+                              coalesce(r.risk_level, '-') AS risk
+                       FROM batches b JOIN products p USING (product_id)
+                       LEFT JOIN v_at_risk_batches r ON r.batch_id = b.batch_id
+                       WHERE b.status IN ('active','in_transit','delivered')
+                       ORDER BY (r.batch_id IS NULL), r.exposure_ratio DESC NULLS LAST, b.batch_code""")
+    held = q("""SELECT b.batch_id, b.batch_code, p.name AS product, b.quarantined_at, b.quarantine_reason
+                FROM batches b JOIN products p USING (product_id) WHERE b.status = 'quarantined'
+                ORDER BY b.quarantined_at DESC""")
+    form, errors = request.form, {}
+    if request.method == "POST":
+        action = v_choice(form, "action", "Action", errors, {"quarantine", "release"})
+        if action == "quarantine":
+            bid = v_choice(form, "batch_id", "Batch", errors, {str(r["batch_id"]) for r in circulating})
+            reason = v_required(form, "reason", "Reason", errors, 300)
+            if reason and len(reason) < 10 and "reason" not in errors:
+                errors["reason"] = "Reason must be at least 10 characters."
+            desc = form.get("descendants") == "on"
+            if not errors:
+                try:
+                    n = q("SELECT quarantine_batch(%s, %s, NULL, %s) AS n", (bid, reason, desc), one=True)["n"]
+                    get_db().commit()
+                    flash(f"{n} batch(es) quarantined and sealed in the ledger.", "success")
+                    return redirect(url_for("quarantine"))
+                except psycopg2.Error as e:
+                    get_db().rollback()
+                    errors["form"] = friendly_db_error(e)
+        elif action == "release":
+            bid = v_choice(form, "release_batch_id", "Quarantined batch", errors, {str(r["batch_id"]) for r in held})
+            note = v_required(form, "note", "Release note", errors, 300)
+            if not errors:
+                try:
+                    q("SELECT release_quarantine(%s, %s)", (bid, note))
+                    get_db().commit()
+                    flash("Batch released from quarantine (event sealed in the ledger).", "success")
+                    return redirect(url_for("quarantine"))
+                except psycopg2.Error as e:
+                    get_db().rollback()
+                    errors["form"] = friendly_db_error(e)
+    return render_template("quarantine_form.html", circulating=circulating, held=held, form=form, errors=errors)
+
+
+# --------------------------------------------------------------------------- trace + ledger
+@app.route("/trace")
+@login_required()
+def trace():
+    code = (request.args.get("code") or "").strip().upper()
+    batch, chain, error = None, [], None
+    if code:
+        if not BATCH_CODE_RE.match(code):
+            error = "Batch code: 4-40 characters, A-Z, 0-9 and '-' only."
+        else:
+            batch = q("SELECT * FROM v_batch_current_status WHERE batch_code = %s", (code,), one=True)
+            if batch is None:
+                error = f"No batch {code} found (or you are not allowed to see it)."
+            else:
+                chain = q("""SELECT h.handoff_at, coalesce(custodian_name(h.from_custodian_id), 'PRODUCTION') AS from_name,
+                                    custodian_name(h.to_custodian_id) AS to_name, h.condition_ok, h.notes,
+                                    u.username AS recorded_by
+                             FROM custody_handoffs h JOIN app_users u ON u.user_id = h.recorded_by
+                             WHERE h.batch_id = %s ORDER BY h.handoff_at, h.handoff_id""", (batch["batch_id"],))
+    return render_template("trace.html", code=code, batch=batch, chain=chain, error=error)
+
+
+@app.route("/ledger")
+@login_required("inspector", "admin")
+def ledger():
+    status = q("SELECT * FROM verify_ledger()", one=True)
+    audit = q("SELECT * FROM audit_source_vs_ledger() LIMIT 10")
+    feed = q("SELECT block_no, event_type, summary, hash_prefix, created_by, created_at FROM v_ledger_feed "
+             "ORDER BY block_no DESC LIMIT 15")
+    return render_template("ledger.html", status=status, audit=audit, feed=feed)
+
+
+@app.errorhandler(403)
+def forbidden(e):
+    return render_template("error.html", code=403, message="Your role is not allowed to open this page."), 403
+
+
+@app.errorhandler(400)
+def bad_request(e):
+    return render_template("error.html", code=400, message=getattr(e, "description", "Bad request")), 400
+
+
+@app.template_filter("ts")
+def fmt_ts(v):
+    if isinstance(v, dt.datetime):
+        return v.astimezone(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%d %b %Y %H:%M")
+    return v
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=False)

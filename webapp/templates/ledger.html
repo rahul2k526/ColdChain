@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Tamper-evident ledger</h1>
+<section class="card">
+  {% if status.is_valid %}
+    <div class="flash success">Chain intact: {{ status.blocks_checked }} blocks re-hashed with SHA-256, all links valid.</div>
+  {% else %}
+    <div class="flash error">TAMPERING DETECTED at block {{ status.first_broken_block }}: {{ status.problem }}</div>
+  {% endif %}
+  {% if audit %}<div class="flash error">{{ audit|length }} source row(s) differ from their sealed copy, e.g. {{ audit[0].entity_table }} id {{ audit[0].entity_id }}.</div>
+  {% else %}<div class="flash success">Source audit: custody handoffs and excursions match their sealed payloads.</div>{% endif %}
+</section>
+<section class="card">
+  <h2>Latest blocks</h2>
+  <table><tr><th>Block</th><th>Event</th><th>Summary</th><th>Hash</th><th>By</th><th>Sealed at (IST)</th></tr>
+  {% for b in feed %}
+    <tr><td>{{ b.block_no }}</td><td><span class="tag ev">{{ b.event_type }}</span></td><td>{{ b.summary }}</td>
+        <td><code>{{ b.hash_prefix }}</code></td><td>{{ b.created_by }}</td><td>{{ b.created_at|ts }}</td></tr>
+  {% endfor %}
+  </table>
+</section>
+{% endblock %}

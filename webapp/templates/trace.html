@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Trace a batch</h1>
+<form method="get" class="card form row">
+  <input name="code" value="{{ code }}" placeholder="Batch code, e.g. AUR-04-2608-0004" required
+         pattern="[A-Za-z0-9-]{4,40}" maxlength="40" class="{{ 'invalid' if error }}">
+  <button class="btn primary">Trace</button>
+</form>
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% if batch %}
+<section class="card">
+  <h2>{{ batch.batch_code }} · {{ batch.product }}</h2>
+  <p><span class="tag {{ batch.status }}">{{ batch.status }}</span>
+     Manufacturer: {{ batch.manufacturer }} · Class {{ batch.class_code }} · {{ batch.quantity }} units ·
+     expires {{ batch.expires_on }} · held by <b>{{ batch.current_holder or '-' }}</b></p>
+  <table><tr><th>#</th><th>Time (IST)</th><th>From</th><th>To</th><th>Condition</th><th>Recorded by</th><th>Notes</th></tr>
+  {% for h in chain %}
+    <tr><td>{{ loop.index }}</td><td>{{ h.handoff_at|ts }}</td><td>{{ h.from_name }}</td><td>{{ h.to_name }}</td>
+        <td>{% if h.condition_ok %}OK{% else %}<span class="tag bad">issue</span>{% endif %}</td>
+        <td>{{ h.recorded_by }}</td><td>{{ h.notes or '' }}</td></tr>
+  {% endfor %}
+  </table>
+</section>
+{% endif %}
+{% endblock %}

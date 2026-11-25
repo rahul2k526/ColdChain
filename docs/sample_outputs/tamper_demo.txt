@@ -1,0 +1,92 @@
+Pager usage is off.
+SET
+BEGIN
+
+##### STEP 1: record two new custody handoffs (normal business) #####
+ handoff_1 
+-----------
+      2759
+(1 row)
+
+ handoff_2 
+-----------
+      2760
+(1 row)
+
+ block_no |   event_type    |                                             summary                                              |    hash_prefix    
+----------+-----------------+--------------------------------------------------------------------------------------------------+-------------------
+     2968 | CUSTODY_HANDOFF | batch 453: Vehicle MH43XM8177 -> City General Hospital Patna                                     | 6c25881137be9045…
+     2967 | CUSTODY_HANDOFF | batch 453: Lucknow Distribution Centre -> Vehicle MH43XM8177                                     | 9a31b2a447f7402a…
+     2966 | QUARANTINE      | batch KES-12-2610-0027 quarantined: auto: cumulative excursion 360 min exceeds allowance 120 min | 77169f8166b5559d…
+(3 rows)
+
+
+##### STEP 2: verify_ledger() -> chain intact #####
+ is_valid | blocks_checked | first_broken_block |     problem      |                           stored_hash                            | recomputed_hash 
+----------+----------------+--------------------+------------------+------------------------------------------------------------------+-----------------
+ t        |           2968 |                    | OK: chain intact | 6c25881137be90451b0ed58e3c26616832b1b3a10f1e9d4a6754a4178c527f62 | 
+(1 row)
+
+
+##### STEP 3: a normal UPDATE/DELETE is refused by the append-only triggers #####
+psql:demos/tamper_demo.sql:38: ERROR:  ledger is append-only: UPDATE is not allowed (block 2967)
+CONTEXT:  PL/pgSQL function ledger_block_modification() line 3 at RAISE
+psql:demos/tamper_demo.sql:39: ERROR:  ledger is append-only: DELETE is not allowed (block 2967)
+CONTEXT:  PL/pgSQL function ledger_block_modification() line 3 at RAISE
+
+##### STEP 4: an insider with SUPERUSER rights disables the trigger and rewrites history #####
+#####         (hides that the batch went to the truck -> pretends it went somewhere else)   #####
+ALTER TABLE
+UPDATE 1
+ALTER TABLE
+ block_no |           notes_now           
+----------+-------------------------------
+     2967 | loaded onto a DIFFERENT truck
+(1 row)
+
+
+##### STEP 5: verify_ledger() pinpoints the edited block #####
+ is_valid | blocks_checked | first_broken_block |                             problem                              |                           stored_hash                            |                         recomputed_hash                          
+----------+----------------+--------------------+------------------------------------------------------------------+------------------------------------------------------------------+------------------------------------------------------------------
+ f        |           2967 |               2967 | row_hash does not match recomputed hash (block content modified) | 9a31b2a447f7402a159c89456d0a47cf1437271db9e4e2bc4f2e22a53f10dbdb | 4cc5cb5908f3fb7b8a43af1aec8b5027d31564bfa73ee8c004ff342ea80bddaa
+(1 row)
+
+
+##### STEP 6: smarter attacker also recomputes that block's row_hash #####
+ALTER TABLE
+UPDATE 1
+ALTER TABLE
+-> the edited block now looks self-consistent, but the NEXT block still stores the old hash:
+ is_valid | blocks_checked | first_broken_block |                                 problem                                 |                           stored_hash                            |                         recomputed_hash                          
+----------+----------------+--------------------+-------------------------------------------------------------------------+------------------------------------------------------------------+------------------------------------------------------------------
+ f        |           2968 |               2968 | prev_hash does not match row_hash of previous block (chain link broken) | 9a31b2a447f7402a159c89456d0a47cf1437271db9e4e2bc4f2e22a53f10dbdb | 4cc5cb5908f3fb7b8a43af1aec8b5027d31564bfa73ee8c004ff342ea80bddaa
+(1 row)
+
+ block_no |             problem              
+----------+----------------------------------
+     2968 | broken link (prev_hash mismatch)
+(1 row)
+
+
+##### STEP 7: the source row and the sealed copy disagree too #####
+ block_no |   entity_table   | entity_id |                problem                 
+----------+------------------+-----------+----------------------------------------
+     2967 | custody_handoffs |      2759 | source row differs from sealed payload
+(1 row)
+
+
+##### To forge successfully the attacker must re-hash EVERY later block.            #####
+##### That is why the Merkle root is anchored outside the database (anchor_ganache.py). #####
+                         merkle_root_now                          
+------------------------------------------------------------------
+ f6fbdc2ac5c07763b891b56284d6255293e1fe1e325217b793e9fbbd9f122de1
+(1 row)
+
+ROLLBACK
+
+##### Rolled back. Chain after the demo: #####
+ is_valid | blocks_checked | first_broken_block |     problem      |                           stored_hash                            | recomputed_hash 
+----------+----------------+--------------------+------------------+------------------------------------------------------------------+-----------------
+ t        |           2966 |                    | OK: chain intact | 77169f8166b5559d3913b98a00b0c99ada4eba622096ed970196e1a116ae1ea1 | 
+(1 row)
+

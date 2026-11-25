@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Dashboard</h1>
+{% if my_role in ('inspector', 'admin') %}
+<div class="kpis">
+  <div class="kpi"><span>{{ data.kpi.circulating }}</span>batches in circulation</div>
+  <div class="kpi warn"><span>{{ data.kpi.at_risk }}</span>at risk (&ge; 50 % of allowance)</div>
+  <div class="kpi bad"><span>{{ data.kpi.quarantined }}</span>quarantined</div>
+  <div class="kpi {{ 'good' if data.kpi.ledger_ok else 'bad' }}"><span>{{ 'VALID' if data.kpi.ledger_ok else 'BROKEN' }}</span>ledger hash chain</div>
+</div>
+<section class="card">
+  <h2>At-risk batches</h2>
+  <table><tr><th>Batch</th><th>Product</th><th>Status</th><th>Exposure</th><th>Risk</th><th>Held by</th></tr>
+  {% for r in data.at_risk %}
+    <tr><td><a href="{{ url_for('trace', code=r.batch_code) }}">{{ r.batch_code }}</a></td><td>{{ r.product }}</td>
+        <td><span class="tag {{ r.status }}">{{ r.status }}</span></td>
+        <td>{{ r.excursion_minutes }} / {{ r.allowance_minutes }} min</td>
+        <td><span class="tag risk">{{ r.risk_level }}</span></td><td>{{ r.current_holder }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No batches at risk.</td></tr>{% endfor %}
+  </table>
+</section>
+<section class="card">
+  <h2>Facilities needing attention</h2>
+  <table><tr><th>Facility</th><th>Month</th><th>% readings in range</th><th>Excursions</th><th>Status</th></tr>
+  {% for r in data.noncompliant %}
+    <tr><td>{{ r.facility }}</td><td>{{ r.month_label }}</td><td>{{ r.pct_in_range }}</td><td>{{ r.excursions }}</td>
+        <td><span class="tag {{ 'bad' if r.compliance_status == 'NON-COMPLIANT' else 'warn' }}">{{ r.compliance_status }}</span></td></tr>
+  {% endfor %}
+  </table>
+</section>
+{% elif my_role == 'transporter' %}
+<div class="kpis">
+  <div class="kpi"><span>{{ data.kpi.planned }}</span>planned shipments</div>
+  <div class="kpi warn"><span>{{ data.kpi.in_transit }}</span>in transit</div>
+  <div class="kpi good"><span>{{ data.kpi.delivered }}</span>delivered</div>
+</div>
+<section class="card">
+  <h2>Open shipments ({{ session.org }} only - row-level security)</h2>
+  <table><tr><th>Shipment</th><th>Status</th><th>From</th><th>To</th><th>Batches</th><th>Legs</th><th>Planned departure</th></tr>
+  {% for r in data.shipments %}
+    <tr><td>{{ r.shipment_code }}</td><td><span class="tag {{ r.status }}">{{ r.status }}</span></td>
+        <td>{{ r.origin }}</td><td>{{ r.destination }}</td><td>{{ r.n_batches }}</td><td>{{ r.n_legs }}</td>
+        <td>{{ r.planned_departure|ts }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">No open shipments.</td></tr>{% endfor %}
+  </table>
+  <p><a class="btn primary" href="{{ url_for('new_handoff') }}">Record a custody handoff</a></p>
+</section>
+{% else %}
+<div class="kpis">
+  <div class="kpi"><span>{{ data.kpi.total }}</span>batches registered</div>
+  <div class="kpi good"><span>{{ data.kpi.circulating }}</span>in circulation</div>
+  <div class="kpi bad"><span>{{ data.kpi.quarantined }}</span>quarantined</div>
+</div>
+<section class="card">
+  <h2>Latest batches ({{ session.org }} only - row-level security)</h2>
+  <table><tr><th>Batch</th><th>Product</th><th>Status</th><th>Current holder</th><th>Expires</th></tr>
+  {% for r in data.batches %}
+    <tr><td><a href="{{ url_for('trace', code=r.batch_code) }}">{{ r.batch_code }}</a></td><td>{{ r.product }}</td>
+        <td><span class="tag {{ r.status }}">{{ r.status }}</span></td><td>{{ r.current_holder }}</td><td>{{ r.expires_on }}</td></tr>
+  {% endfor %}
+  </table>
+  <p><a class="btn primary" href="{{ url_for('new_batch') }}">Register a new batch</a></p>
+</section>
+{% endif %}
+{% endblock %}

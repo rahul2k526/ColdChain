@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16
+    container_name: coldchain-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: coldchain
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      - "5433:5432"          # host 5433 -> container 5432 (avoids clashing with a local PostgreSQL)
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql:/sql:ro
+      - ./demos:/demos:ro
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_locks_per_transaction=128
+      - -c
+      - deadlock_timeout=1s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d coldchain"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Optional bonus: local Ethereum chain for anchoring the ledger's Merkle root.
+  # Start only when needed:  docker compose --profile chain up -d ganache
+  ganache:
+    image: trufflesuite/ganache:latest
+    container_name: coldchain-ganache
+    profiles: ["chain"]
+    command: ["--wallet.deterministic", "--chain.chainId", "1337", "--server.host", "0.0.0.0"]
+    ports:
+      - "8545:8545"
+
+volumes:
+  pgdata:

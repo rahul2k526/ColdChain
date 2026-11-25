@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Register a new batch</h1>
+<form method="post" class="card form">
+  <p class="muted">The batch is created and released to your manufacturing plant in <b>one transaction</b>;
+     the first custody handoff is sealed in the tamper-evident ledger.</p>
+  {% if errors.form %}<div class="flash error">{{ errors.form }}</div>{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="grid">
+    <div>
+      <label for="batch_code">Batch code *</label>
+      <input id="batch_code" name="batch_code" value="{{ form.batch_code or '' }}" required maxlength="40"
+             pattern="[A-Za-z0-9-]{4,40}" placeholder="e.g. AUR-03-2611-0101" class="{{ 'invalid' if errors.batch_code }}">
+      <div class="help">4-40 characters: A-Z, 0-9 and '-'. Must be unique.</div>
+      {% if errors.batch_code %}<div class="err">{{ errors.batch_code }}</div>{% endif %}
+    </div>
+    <div>
+      <label for="product_id">Product *</label>
+      <select id="product_id" name="product_id" required class="{{ 'invalid' if errors.product_id }}">
+        <option value="">-- choose --</option>
+        {% for p in products %}
+        <option value="{{ p.product_id }}" {{ 'selected' if form.product_id == p.product_id|string }}>{{ p.name }} ({{ p.class_code }}){% if my_role == 'admin' %} - {{ p.manufacturer }}{% endif %}</option>
+        {% endfor %}
+      </select>
+      <div class="help">Only your own organisation's products are listed.</div>
+      {% if errors.product_id %}<div class="err">{{ errors.product_id }}</div>{% endif %}
+    </div>
+    <div>
+      <label for="quantity">Quantity (units) *</label>
+      <input id="quantity" name="quantity" type="number" min="1" max="1000000" step="1" required
+             value="{{ form.quantity or '' }}" class="{{ 'invalid' if errors.quantity }}">
+      {% if errors.quantity %}<div class="err">{{ errors.quantity }}</div>{% endif %}
+    </div>
+    <div>
+      <label for="manufactured_on">Manufactured on *</label>
+      <input id="manufactured_on" name="manufactured_on" type="date" max="{{ today }}" required
+             value="{{ form.manufactured_on or today }}" class="{{ 'invalid' if errors.manufactured_on }}">
+      {% if errors.manufactured_on %}<div class="err">{{ errors.manufactured_on }}</div>{% endif %}
+    </div>
+    <div>
+      <label for="expires_on">Expires on *</label>
+      <input id="expires_on" name="expires_on" type="date" min="{{ today }}" required
+             value="{{ form.expires_on or '' }}" class="{{ 'invalid' if errors.expires_on }}">
+      <div class="help">Must be after the manufacture date (max. 5 years shelf life).</div>
+      {% if errors.expires_on %}<div class="err">{{ errors.expires_on }}</div>{% endif %}
+    </div>
+  </div>
+  <button class="btn primary">Register batch</button>
+</form>
+{% endblock %}

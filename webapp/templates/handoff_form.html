@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Record a custody handoff</h1>
+<form method="post" class="card form">
+  <p class="muted">Only moves that fit your own shipments are offered. The database re-checks the custody chain,
+     storage class and shipment leg, locks the batch row (<code>SELECT ... FOR UPDATE</code>) and seals the handoff in the ledger.</p>
+  {% if errors.form %}<div class="flash error">{{ errors.form }}</div>{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="move">Pending move *</label>
+  <select id="move" name="move" required class="wide {{ 'invalid' if errors.move }}">
+    <option value="">-- choose a batch and leg --</option>
+    {% for m in pending %}
+    {% set key = m.batch_id ~ ':' ~ m.leg_id ~ ':' ~ m.from_id ~ ':' ~ m.to_id %}
+    <option value="{{ key }}" {{ 'selected' if form.move == key }}>{{ m.shipment_code }} leg {{ m.leg_no }} · {{ m.batch_code }} ({{ m.product }}) · {{ m.action }}: {{ m.from_name }} → {{ m.to_name }}</option>
+    {% endfor %}
+  </select>
+  {% if not pending %}<div class="help">No pending moves for your shipments right now.</div>{% endif %}
+  {% if errors.move %}<div class="err">{{ errors.move }}</div>{% endif %}
+  <div class="grid">
+    <div>
+      <label for="handoff_at">Handoff time (IST) *</label>
+      <input id="handoff_at" name="handoff_at" type="datetime-local" max="{{ now }}" required
+             value="{{ form.handoff_at or now }}" class="{{ 'invalid' if errors.handoff_at }}">
+      {% if errors.handoff_at %}<div class="err">{{ errors.handoff_at }}</div>{% endif %}
+    </div>
+    <div>
+      <span class="label">Package condition *</span>
+      <div class="radios">
+        <label><input type="radio" name="condition_ok" value="yes" required {{ 'checked' if form.condition_ok != 'no' }}> OK</label>
+        <label><input type="radio" name="condition_ok" value="no" {{ 'checked' if form.condition_ok == 'no' }}> Damaged / doubtful</label>
+      </div>
+      {% if errors.condition_ok %}<div class="err">{{ errors.condition_ok }}</div>{% endif %}
+    </div>
+  </div>
+  <label for="notes">Notes</label>
+  <textarea id="notes" name="notes" maxlength="300" rows="3" class="{{ 'invalid' if errors.notes }}">{{ form.notes or '' }}</textarea>
+  <div class="help">Required (min. 5 characters) when the condition is not OK. Max. 300 characters.</div>
+  {% if errors.notes %}<div class="err">{{ errors.notes }}</div>{% endif %}
+  <button class="btn primary">Record handoff</button>
+</form>
+{% endblock %}

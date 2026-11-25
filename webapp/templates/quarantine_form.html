@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Quarantine control</h1>
+<div class="two">
+<form method="post" class="card form">
+  <h2>Quarantine a batch</h2>
+  {% if errors.form and form.action == 'quarantine' %}<div class="flash error">{{ errors.form }}</div>{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="action" value="quarantine">
+  <label for="batch_id">Batch *</label>
+  <select id="batch_id" name="batch_id" required class="{{ 'invalid' if errors.batch_id }}">
+    <option value="">-- choose --</option>
+    {% for b in circulating %}
+    <option value="{{ b.batch_id }}" {{ 'selected' if form.batch_id == b.batch_id|string }}>{{ b.batch_code }} · {{ b.product }} · {{ b.status }}{% if b.risk != '-' %} · {{ b.risk }}{% endif %}</option>
+    {% endfor %}
+  </select>
+  <div class="help">At-risk batches are listed first.</div>
+  {% if errors.batch_id %}<div class="err">{{ errors.batch_id }}</div>{% endif %}
+  <label for="reason">Reason *</label>
+  <textarea id="reason" name="reason" required minlength="10" maxlength="300" rows="3" class="{{ 'invalid' if errors.reason }}">{{ form.reason or '' }}</textarea>
+  {% if errors.reason %}<div class="err">{{ errors.reason }}</div>{% endif %}
+  <label class="check"><input type="checkbox" name="descendants" checked> Also quarantine all split sub-lots (recursive)</label>
+  <button class="btn danger">Quarantine</button>
+</form>
+<form method="post" class="card form">
+  <h2>Release from quarantine</h2>
+  {% if errors.form and form.action == 'release' %}<div class="flash error">{{ errors.form }}</div>{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="action" value="release">
+  <label for="release_batch_id">Quarantined batch *</label>
+  <select id="release_batch_id" name="release_batch_id" required class="{{ 'invalid' if errors.release_batch_id }}">
+    <option value="">-- choose --</option>
+    {% for b in held %}<option value="{{ b.batch_id }}">{{ b.batch_code }} · {{ b.product }}</option>{% endfor %}
+  </select>
+  {% if errors.release_batch_id %}<div class="err">{{ errors.release_batch_id }}</div>{% endif %}
+  <label for="note">Release note (lab result, approval no.) *</label>
+  <textarea id="note" name="note" required maxlength="300" rows="3" class="{{ 'invalid' if errors.note }}"></textarea>
+  {% if errors.note %}<div class="err">{{ errors.note }}</div>{% endif %}
+  <button class="btn primary">Release</button>
+  <h3>Currently quarantined</h3>
+  <table><tr><th>Batch</th><th>Since</th><th>Reason</th></tr>
+  {% for b in held %}<tr><td>{{ b.batch_code }}</td><td>{{ b.quarantined_at|ts }}</td><td>{{ b.quarantine_reason }}</td></tr>
+  {% else %}<tr><td colspan="3" class="muted">None</td></tr>{% endfor %}
+  </table>
+</form>
+</div>
+{% endblock %}

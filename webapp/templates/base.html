@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Cold-Chain Tracker{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{{ url_for('dashboard') }}"><span class="logo">❄</span> Cold-Chain Tracker</a>
+  {% if me %}
+  <nav>
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+    {% if my_role in ('manufacturer', 'admin') %}<a href="{{ url_for('new_batch') }}">Register batch</a>{% endif %}
+    {% if my_role in ('transporter', 'admin') %}<a href="{{ url_for('new_handoff') }}">Record handoff</a>{% endif %}
+    {% if my_role in ('inspector', 'admin') %}<a href="{{ url_for('quarantine') }}">Quarantine</a>
+      <a href="{{ url_for('ledger') }}">Ledger</a>{% endif %}
+    <a href="{{ url_for('trace') }}">Trace batch</a>
+  </nav>
+  <div class="who">
+    <span>{{ session.full_name }} <em>({{ my_role }}{% if session.org %}, {{ session.org }}{% endif %})</em></span>
+    <form method="post" action="{{ url_for('logout') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn small ghost">Log out</button>
+    </form>
+  </div>
+  {% endif %}
+</header>
+<main>
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer>Every form is validated three times: in the browser (HTML5), on the server (Python) and in PostgreSQL (constraints &amp; triggers).</footer>
+</body>
+</html>

@@ -1,0 +1,10 @@
+psycopg2-binary>=2.9
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
+tabulate>=0.9
+flask>=3.0            # web front end (webapp/)
+# optional: automated UI tests
+# playwright>=1.45   (then: python -m playwright install chromium)
+# optional bonus (Ganache anchoring)
+# web3>=6.15

@@ -1,0 +1,430 @@
+SET
+Pager usage is off.
+Timing is on.
+=== Q1. Custody chain of one batch with dwell time per holder (LEAD window) ===
+ batch_id | step |             from_holder             |              to_holder              |       handoff_at       |   dwell_time    
+----------+------+-------------------------------------+-------------------------------------+------------------------+-----------------
+        1 |    1 | PRODUCTION                          | Polaris Life Sciences Plant Chennai | 2026-05-02 10:21:00+00 | 1 day 14:32:00
+        1 |    2 | Polaris Life Sciences Plant Chennai | Vehicle TN48LB1821                  | 2026-05-04 00:53:00+00 | 1 day 07:34:00
+        1 |    3 | Vehicle TN48LB1821                  | Kolkata Cold Store                  | 2026-05-05 08:27:00+00 | 3 days 22:54:00
+        1 |    4 | Kolkata Cold Store                  | Vehicle DL09VV8744                  | 2026-05-09 07:21:00+00 | 14:35:00
+        1 |    5 | Vehicle DL09VV8744                  | Lucknow Distribution Centre         | 2026-05-09 21:56:00+00 | 14:29:00
+        1 |    6 | Lucknow Distribution Centre         | Vehicle DL47BY2612                  | 2026-05-10 12:25:00+00 | 04:16:00
+        1 |    7 | Vehicle DL47BY2612                  | PHC Madurai                         | 2026-05-10 16:41:00+00 | 
+(7 rows)
+
+Time: 2.736 ms
+=== Q2. Longest dwell times at facilities (LAG) - where do batches sit the longest? ===
+    facility_type    |                name                 | stays |       avg_dwell        |    max_dwell    
+---------------------+-------------------------------------+-------+------------------------+-----------------
+ warehouse           | Bhiwandi Central Warehouse          |    91 | 4 days 00:08:48.791209 | 8 days 02:35:00
+ warehouse           | Gurugram Cold Store                 |   105 | 3 days 19:43:05.714286 | 7 days 22:58:00
+ warehouse           | Nagpur Hub Warehouse                |   111 | 3 days 10:55:48.648648 | 8 days 01:39:00
+ warehouse           | Kolkata Cold Store                  |    89 | 3 days 09:55:47.865169 | 7 days 21:13:00
+ manufacturing_plant | Nilgiri Biotech Plant Bengaluru     |    43 | 1 day 10:19:15.348837  | 2 days 15:48:00
+ manufacturing_plant | Polaris Life Sciences Plant Chennai |    46 | 1 day 09:15:15.652174  | 2 days 08:16:00
+ manufacturing_plant | Kestrel Vaccines Plant Hyderabad    |    38 | 1 day 08:42:58.421052  | 2 days 03:31:00
+ hospital            | City General Hospital Patna         |     6 | 1 day 08:40:30         | 1 day 18:25:00
+ manufacturing_plant | Sahyadri Immunologicals Plant Baddi |    46 | 1 day 08:36:32.608695  | 2 days 12:37:00
+ manufacturing_plant | Meridian Pharma Plant Ahmedabad     |    45 | 1 day 08:25:09.333333  | 2 days 09:48:00
+(10 rows)
+
+Time: 3.108 ms
+=== Q3. Rolling 1-hour and 24-hour moving averages for one vehicle sensor (ROWS / RANGE frames) ===
+ sensor_id |        read_at         | temperature_c | avg_1h | avg_24h | deviation 
+-----------+------------------------+---------------+--------+---------+-----------
+        60 | 2026-09-01 00:00:00+00 |          4.13 |   4.13 |    4.13 |      0.00
+        60 | 2026-09-01 00:15:00+00 |          4.20 |   4.17 |    4.17 |      0.04
+        60 | 2026-09-01 00:30:00+00 |          4.15 |   4.16 |    4.16 |     -0.01
+        60 | 2026-09-01 00:45:00+00 |          4.24 |   4.18 |    4.18 |      0.06
+        60 | 2026-09-01 01:00:00+00 |          4.32 |   4.23 |    4.21 |      0.11
+        60 | 2026-09-01 01:15:00+00 |          4.32 |   4.26 |    4.23 |      0.09
+        60 | 2026-09-01 01:30:00+00 |          4.35 |   4.31 |    4.24 |      0.11
+        60 | 2026-09-01 01:45:00+00 |          4.16 |   4.29 |    4.23 |     -0.07
+        60 | 2026-09-01 02:00:00+00 |          4.22 |   4.26 |    4.23 |     -0.01
+        60 | 2026-09-01 02:15:00+00 |          4.01 |   4.19 |    4.21 |     -0.20
+        60 | 2026-09-01 02:30:00+00 |          4.20 |   4.15 |    4.21 |     -0.01
+        60 | 2026-09-01 02:45:00+00 |          4.34 |   4.19 |    4.22 |      0.12
+        60 | 2026-09-01 03:00:00+00 |          4.32 |   4.22 |    4.23 |      0.09
+        60 | 2026-09-01 03:15:00+00 |          4.26 |   4.28 |    4.23 |      0.03
+        60 | 2026-09-01 03:30:00+00 |          4.21 |   4.28 |    4.23 |     -0.02
+        60 | 2026-09-01 03:45:00+00 |          4.28 |   4.27 |    4.23 |      0.05
+        60 | 2026-09-01 04:00:00+00 |          4.14 |   4.22 |    4.23 |     -0.09
+        60 | 2026-09-01 04:15:00+00 |          4.06 |   4.17 |    4.22 |     -0.16
+        60 | 2026-09-01 04:30:00+00 |          4.27 |   4.19 |    4.22 |      0.05
+        60 | 2026-09-01 04:45:00+00 |          4.31 |   4.20 |    4.22 |      0.09
+(20 rows)
+
+Time: 1.381 ms
+=== Q4. Excursion detection with gaps-and-islands (ROW_NUMBER difference method) ===
+ sensor_id |        started         |         ended          | readings | min_t  | max_t  
+-----------+------------------------+------------------------+----------+--------+--------
+        93 | 2026-08-01 21:45:00+00 | 2026-08-02 21:00:00+00 |       93 |   8.15 |   9.86
+        69 | 2026-08-19 11:00:00+00 | 2026-08-20 09:45:00+00 |       91 |   8.14 |  11.09
+         6 | 2026-08-22 04:30:00+00 | 2026-08-23 02:45:00+00 |       89 |   8.18 |  14.94
+        18 | 2026-08-18 09:45:00+00 | 2026-08-19 07:00:00+00 |       85 | -14.89 | -12.94
+        91 | 2026-08-22 02:30:00+00 | 2026-08-22 12:00:00+00 |       38 | -58.51 | -33.08
+        62 | 2026-08-23 10:30:00+00 | 2026-08-23 16:45:00+00 |       25 |   8.14 |  10.01
+        88 | 2026-08-06 15:15:00+00 | 2026-08-06 21:15:00+00 |       24 |   8.64 |  16.90
+        25 | 2026-08-13 19:00:00+00 | 2026-08-14 00:45:00+00 |       23 | -57.24 | -22.59
+        83 | 2026-08-04 03:15:00+00 | 2026-08-04 09:00:00+00 |       23 | -57.97 | -33.56
+        34 | 2026-08-14 22:15:00+00 | 2026-08-15 04:00:00+00 |       23 | -57.62 | -28.48
+(10 rows)
+
+Time: 298.162 ms
+=== Q5. Sensor data gaps (offline > 1 hour) using LAG ===
+ sensor_id |       last_seen        |      back_online       |      gap       
+-----------+------------------------+------------------------+----------------
+        33 | 2026-09-15 10:30:00+00 | 2026-09-16 10:45:00+00 | 1 day 00:15:00
+        69 | 2026-05-15 09:15:00+00 | 2026-05-16 09:15:00+00 | 1 day
+        80 | 2026-08-02 12:15:00+00 | 2026-08-03 12:00:00+00 | 23:45:00
+         1 | 2026-10-01 20:45:00+00 | 2026-10-02 20:15:00+00 | 23:30:00
+        60 | 2026-10-02 02:00:00+00 | 2026-10-03 01:00:00+00 | 23:00:00
+        87 | 2026-07-03 09:15:00+00 | 2026-07-04 08:00:00+00 | 22:45:00
+        79 | 2026-08-22 23:15:00+00 | 2026-08-23 21:45:00+00 | 22:30:00
+        52 | 2026-07-18 16:00:00+00 | 2026-07-19 14:30:00+00 | 22:30:00
+        62 | 2026-07-14 10:30:00+00 | 2026-07-15 08:45:00+00 | 22:15:00
+        64 | 2026-09-09 03:30:00+00 | 2026-09-10 01:30:00+00 | 22:00:00
+(10 rows)
+
+Time: 1015.199 ms (00:01.015)
+=== Q6. Batch genealogy: all descendants of the most-split root lot (recursive CTE) ===
+            lot             | depth | quantity |  status  |                             path                             
+----------------------------+-------+----------+----------+--------------------------------------------------------------
+ AUR-04-2608-0004           |     0 |     1100 | split    | AUR-04-2608-0004
+    AUR-04-2608-0004-A      |     1 |      365 | split    | AUR-04-2608-0004 > AUR-04-2608-0004-A
+       AUR-04-2608-0004-A-A |     2 |      323 | consumed | AUR-04-2608-0004 > AUR-04-2608-0004-A > AUR-04-2608-0004-A-A
+       AUR-04-2608-0004-A-B |     2 |       20 | consumed | AUR-04-2608-0004 > AUR-04-2608-0004-A > AUR-04-2608-0004-A-B
+    AUR-04-2608-0004-B      |     1 |       41 | consumed | AUR-04-2608-0004 > AUR-04-2608-0004-B
+    AUR-04-2608-0004-C      |     1 |      611 | consumed | AUR-04-2608-0004 > AUR-04-2608-0004-C
+(6 rows)
+
+Time: 2.338 ms
+=== Q7. Ancestors of a grandchild lot up to its root (recursive CTE walking upward) ===
+ level |      batch_code      |   note   
+-------+----------------------+----------
+     0 | SAH-37-2605-0024-A-A | 
+     1 | SAH-37-2605-0024-A   | 
+     2 | SAH-37-2605-0024     | ROOT LOT
+(3 rows)
+
+Time: 0.616 ms
+=== Q8. Shipment route as a path string (recursive CTE over chained legs) ===
+ shipment_id | legs | total_in_vehicle |                                                                path                                                                
+-------------+------+------------------+------------------------------------------------------------------------------------------------------------------------------------
+          10 |    2 | 20:17:00         | Gurugram Cold Store -> Vehicle MH34RD5061 -> Coimbatore Distribution Centre -> Vehicle MH01CZ1964 -> PHC Indore
+          11 |    2 | 18:51:00         | Kolkata Cold Store -> Vehicle DL09VV8744 -> Lucknow Distribution Centre -> Vehicle DL47BY2612 -> PHC Madurai
+          12 |    2 | 10:30:00         | Kolkata Cold Store -> Vehicle KA18RH2235 -> Jaipur Distribution Centre -> Vehicle KA49HF7658 -> UPHC Varanasi
+          13 |    2 | 12:36:00         | Gurugram Cold Store -> Vehicle TN37HV1651 -> Bhopal Distribution Centre -> Vehicle TN37HV1651 -> City General Hospital Patna
+          14 |    2 | 09:47:00         | Gurugram Cold Store -> Vehicle GJ09MC5002 -> Coimbatore Distribution Centre -> Vehicle GJ09MC5002 -> Lakeview Hospital Bhubaneswar
+          15 |    2 | 14:57:00         | Gurugram Cold Store -> Vehicle TN04VU1998 -> Lucknow Distribution Centre -> Vehicle TN38ST9701 -> PHC Dehradun
+          16 |    2 | 09:51:00         | Gurugram Cold Store -> Vehicle MH15CL1344 -> Lucknow Distribution Centre -> Vehicle MH38UH4608 -> City General Hospital Patna
+          20 |    2 | 18:01:00         | Nagpur Hub Warehouse -> Vehicle KA04FN1035 -> Jaipur Distribution Centre -> Vehicle KA25JR5673 -> City General Hospital Patna
+(8 rows)
+
+Time: 13.260 ms
+=== Q9. Recall impact: every facility that ever held any lot descended from a quarantined/exposed root ===
+    facility_type    |                name                 | lots_held |     first_received     
+---------------------+-------------------------------------+-----------+------------------------
+ manufacturing_plant | Polaris Life Sciences Plant Chennai |         1 | 2026-06-26 20:06:00+00
+ warehouse           | Nagpur Hub Warehouse                |         1 | 2026-06-29 00:53:00+00
+ distribution_center | Lucknow Distribution Centre         |         1 | 2026-06-30 22:05:00+00
+ clinic              | PHC Surat                           |         1 | 2026-07-01 17:55:00+00
+(4 rows)
+
+Time: 2.432 ms
+=== Q10. Exposure of each batch: readings outside the PRODUCT range during its custody (range join) ===
+     batch_code     |  status   | readings | minutes_oor | allowance | verdict 
+--------------------+-----------+----------+-------------+-----------+---------
+ KES-13-2609-0037   | delivered |     3286 |         270 |       360 | ok
+ MER-19-2610-0031-A | delivered |     1995 |          15 |        90 | ok
+ VEG-47-2610-0021-B | delivered |     1821 |          15 |       240 | ok
+ POL-32-2610-0011   | delivered |     1261 |          15 |        30 | ok
+ NIL-23-2610-0042   | delivered |     2770 |          15 |       240 | ok
+ KES-12-2609-0001   | delivered |     3490 |           0 |       120 | ok
+ MER-18-2609-0009   | delivered |     4033 |           0 |       240 | ok
+ MER-16-2610-0017   | delivered |     2596 |           0 |        90 | ok
+ NIL-22-2609-0013   | delivered |     3476 |           0 |        60 | ok
+ MER-15-2609-0023   | delivered |     3222 |           0 |       120 | ok
+(10 rows)
+
+Time: 84.484 ms
+=== Q11. ROLLUP: excursion minutes by manufacturer > product (with subtotals and grand total) ===
+      manufacturer       |            product             | batches_exposed | exposure_minutes 
+-------------------------+--------------------------------+-----------------+------------------
+ Aurora Biologics        | Aurora HPV                     |               1 |               60
+ Aurora Biologics        | Aurora Influenza Quadrivalent  |               1 |              255
+ Aurora Biologics        | Aurora Trastuzumab             |               1 |             1415
+ Aurora Biologics        | Aurora mRNA COVID-19           |               3 |              493
+ Aurora Biologics        | Aurora mRNA RSV                |               2 |              750
+ Aurora Biologics        | -- subtotal --                 |               8 |             2973
+ Kestrel Vaccines        | Kestrel Amoxicillin Suspension |               3 |              405
+ Kestrel Vaccines        | Kestrel Hepatitis B            |               1 |              990
+ Kestrel Vaccines        | Kestrel Measles-Rubella        |               1 |              360
+ Kestrel Vaccines        | Kestrel Oral Polio bOPV        |               3 |              645
+ Kestrel Vaccines        | Kestrel Plasma Factor VIII     |               3 |              795
+ Kestrel Vaccines        | Kestrel Pneumococcal PCV13     |               1 |               22
+ Kestrel Vaccines        | -- subtotal --                 |              12 |             3217
+ Meridian Pharma         | Meridian Adalimumab            |               2 |              401
+ Meridian Pharma         | Meridian Insulin Glargine      |               6 |             3810
+ Meridian Pharma         | Meridian Pneumococcal PCV13    |               3 |              596
+ Meridian Pharma         | Meridian Rabies                |               1 |              105
+ Meridian Pharma         | -- subtotal --                 |              12 |             4912
+ Nilgiri Biotech         | Nilgiri Adalimumab             |               4 |             1215
+ Nilgiri Biotech         | Nilgiri Oral Polio bOPV        |               2 |              720
+ Nilgiri Biotech         | Nilgiri Pneumococcal PCV13     |               1 |              645
+ Nilgiri Biotech         | Nilgiri Polio IPV              |               1 |              255
+ Nilgiri Biotech         | Nilgiri Varicella              |               3 |              735
+ Nilgiri Biotech         | -- subtotal --                 |              11 |             3570
+ Polaris Life Sciences   | Polaris Amoxicillin Suspension |               4 |             1586
+ Polaris Life Sciences   | Polaris BCG                    |               2 |              126
+ Polaris Life Sciences   | Polaris Influenza Quadrivalent |               1 |              255
+ Polaris Life Sciences   | Polaris Pneumococcal PCV13     |               1 |              315
+ Polaris Life Sciences   | Polaris Typhoid Conjugate      |               2 |              238
+ Polaris Life Sciences   | Polaris mRNA COVID-19          |               1 |              165
+ Polaris Life Sciences   | Polaris mRNA RSV               |               3 |              945
+ Polaris Life Sciences   | -- subtotal --                 |              14 |             3630
+ Sahyadri Immunologicals | Sahyadri Adalimumab            |               2 |              510
+ Sahyadri Immunologicals | Sahyadri Hepatitis A           |               3 |              690
+ Sahyadri Immunologicals | Sahyadri Insulin Glargine      |               3 |             1815
+ Sahyadri Immunologicals | Sahyadri Japanese Encephalitis |               3 |              550
+ Sahyadri Immunologicals | Sahyadri MMR                   |               2 |              194
+ Sahyadri Immunologicals | Sahyadri Pneumococcal PCV13    |               4 |              795
+ Sahyadri Immunologicals | -- subtotal --                 |              17 |             4554
+ Tundra BioPharma        | Tundra Japanese Encephalitis   |               1 |                2
+ Tundra BioPharma        | Tundra Measles-Rubella         |               2 |              330
+ Tundra BioPharma        | Tundra Oral Polio bOPV         |               2 |              288
+ Tundra BioPharma        | Tundra Rabies                  |               1 |              315
+ Tundra BioPharma        | Tundra Varicella               |               3 |              510
+ Tundra BioPharma        | Tundra Zoster Live             |               1 |              360
+ Tundra BioPharma        | -- subtotal --                 |              10 |             1805
+ Vega Therapeutics       | Vega BCG                       |               5 |             1515
+ Vega Therapeutics       | Vega DTaP                      |               1 |              330
+ Vega Therapeutics       | Vega Influenza Quadrivalent    |               3 |              870
+ Vega Therapeutics       | Vega Meningococcal ACWY        |               4 |              732
+ Vega Therapeutics       | Vega Trastuzumab               |               1 |              285
+ Vega Therapeutics       | -- subtotal --                 |              14 |             3732
+ == ALL MANUFACTURERS == |                                |              98 |            28393
+(53 rows)
+
+Time: 8.412 ms
+=== Q12. CUBE: shipments by carrier x status (all combinations of subtotals) ===
+       carrier       |     status     | shipments | grouping_level 
+---------------------+----------------+-----------+----------------
+ ChillChain Express  | delivered      |       144 |              0
+ ChillChain Express  | in_transit     |         3 |              0
+ ChillChain Express  | planned        |         3 |              0
+ FrostLine Carriers  | delivered      |       141 |              0
+ FrostLine Carriers  | in_transit     |         3 |              0
+ FrostLine Carriers  | planned        |         1 |              0
+ IceRoute Movers     | delivered      |       129 |              0
+ PolarPath Transport | delivered      |       125 |              0
+ PolarPath Transport | in_transit     |         1 |              0
+ PolarPath Transport | planned        |         2 |              0
+ SwiftCold Logistics | delivered      |       157 |              0
+ SwiftCold Logistics | in_transit     |         1 |              0
+ SwiftCold Logistics | planned        |         2 |              0
+ ChillChain Express  | (all statuses) |       150 |              1
+ FrostLine Carriers  | (all statuses) |       145 |              1
+ IceRoute Movers     | (all statuses) |       129 |              1
+ PolarPath Transport | (all statuses) |       128 |              1
+ SwiftCold Logistics | (all statuses) |       160 |              1
+ (all carriers)      | delivered      |       696 |              2
+ (all carriers)      | in_transit     |         8 |              2
+ (all carriers)      | planned        |         8 |              2
+ (all carriers)      | (all statuses) |       712 |              3
+(22 rows)
+
+Time: 1.164 ms
+=== Q13. GROUPING SETS: excursions by month, by temperature class, by custodian kind ===
+  month  | class_code | custodian_kind | excursions | minutes | critical 
+---------+------------+----------------+------------+---------+----------
+ 2026-05 |            |                |         32 |    7950 |       20
+ 2026-06 |            |                |         45 |    9945 |       20
+ 2026-07 |            |                |         31 |    7095 |       21
+ 2026-08 |            |                |         36 |   14055 |       28
+ 2026-09 |            |                |         35 |    8730 |       18
+ 2026-10 |            |                |         28 |    6510 |       14
+         | FREEZER    |                |         49 |   12435 |       30
+         | FRIDGE     |                |        124 |   33495 |       59
+         | ULTRA      |                |         34 |    8355 |       32
+         |            | facility       |         99 |   27180 |       63
+         |            | vehicle        |        108 |   27105 |       58
+         |            |                |        207 |   54285 |      121
+(12 rows)
+
+Time: 0.892 ms
+=== Q14. Correlated subquery: facilities whose average temperature runs warmer than their class average ===
+               name               | class_code | facility_avg | class_avg 
+----------------------------------+------------+--------------+-----------
+ Riverside Hospital Guwahati      | FREEZER    |      -19.475 |   -19.854
+ Jaipur Distribution Centre       | FREEZER    |      -19.567 |   -19.854
+ Sunrise Hospital Kochi           | FREEZER    |      -19.585 |   -19.854
+ Nilgiri Biotech Plant Bengaluru  | FREEZER    |      -19.615 |   -19.854
+ Kestrel Vaccines Plant Hyderabad | FREEZER    |      -19.630 |   -19.854
+ Kolkata Cold Store               | FREEZER    |      -19.672 |   -19.854
+ Nagpur Hub Warehouse             | FREEZER    |      -19.714 |   -19.854
+ Bhiwandi Central Warehouse       | FREEZER    |      -19.764 |   -19.854
+ Gurugram Cold Store              | FREEZER    |      -19.787 |   -19.854
+ Bhopal Distribution Centre       | FREEZER    |      -19.825 |   -19.854
+(10 rows)
+
+Time: 2636.024 ms (00:02.636)
+=== Q15. NOT EXISTS: "clean" delivered/consumed lots - never exposed, never a damaged-condition handoff ===
+            product            | clean_lots | units 
+-------------------------------+------------+-------
+ Meridian Insulin Glargine     |         13 | 22300
+ Aurora mRNA COVID-19          |         10 | 22892
+ Nilgiri Oral Polio bOPV       |         10 | 10029
+ Aurora Influenza Quadrivalent |          9 |  9509
+ Tundra Measles-Rubella        |          8 | 18693
+ Nilgiri Polio IPV             |          8 | 20788
+ Kestrel Measles-Rubella       |          8 | 15700
+ Kestrel Pneumococcal PCV13    |          8 | 10214
+ Polaris mRNA COVID-19         |          8 | 19976
+ Meridian Hepatitis A          |          7 | 14532
+(10 rows)
+
+Time: 7.430 ms
+=== Q16. LATERAL: last 3 readings of every vehicle sensor ===
+ registration_no | class_code |        read_at         | temperature_c 
+-----------------+------------+------------------------+---------------
+ DL04NL2790      | FREEZER    | 2026-10-31 23:45:00+00 |        -20.82
+ DL04NL2790      | FREEZER    | 2026-10-31 23:30:00+00 |        -20.97
+ DL04NL2790      | FREEZER    | 2026-10-31 23:15:00+00 |        -21.04
+ DL07DY8062      | FRIDGE     | 2026-10-31 23:45:00+00 |          5.18
+ DL07DY8062      | FRIDGE     | 2026-10-31 23:30:00+00 |          5.17
+ DL07DY8062      | FRIDGE     | 2026-10-31 23:15:00+00 |          5.19
+ DL09VV8744      | FRIDGE     | 2026-10-31 23:45:00+00 |          5.08
+ DL09VV8744      | FRIDGE     | 2026-10-31 23:30:00+00 |          5.26
+ DL09VV8744      | FRIDGE     | 2026-10-31 23:15:00+00 |          5.47
+ DL16GG9786      | FREEZER    | 2026-10-31 23:45:00+00 |        -20.13
+ DL16GG9786      | FREEZER    | 2026-10-31 23:30:00+00 |        -19.98
+ DL16GG9786      | FREEZER    | 2026-10-31 23:15:00+00 |        -19.91
+ DL16SP4119      | FRIDGE     | 2026-10-31 23:45:00+00 |          4.59
+ DL16SP4119      | FRIDGE     | 2026-10-31 23:30:00+00 |          4.53
+ DL16SP4119      | FRIDGE     | 2026-10-31 23:15:00+00 |          4.67
+(15 rows)
+
+Time: 1.390 ms
+=== Q17. LATERAL: the 2 worst excursions on each carrier's fleet ===
+       carrier       | registration_no |       started_at       | duration_minutes | max_temp_c | severity 
+---------------------+-----------------+------------------------+------------------+------------+----------
+ ChillChain Express  | TN37HV1651      | 2026-08-22 02:30:00+00 |              570 |     -33.08 | critical
+ ChillChain Express  | TN12CW2113      | 2026-09-06 06:00:00+00 |              510 |     -11.43 | critical
+ FrostLine Carriers  | DL16SP4119      | 2026-08-19 11:00:00+00 |             1365 |      11.09 | critical
+ FrostLine Carriers  | DL23PP8651      | 2026-09-19 07:15:00+00 |              345 |      13.37 | critical
+ IceRoute Movers     | GJ21JG6147      | 2026-08-01 21:45:00+00 |             1395 |       9.86 | critical
+ IceRoute Movers     | GJ40CP9565      | 2026-09-13 20:30:00+00 |             1110 |      10.99 | critical
+ PolarPath Transport | KA32SG7570      | 2026-06-19 11:30:00+00 |              570 |       1.69 | critical
+ PolarPath Transport | KA04FN1035      | 2026-05-16 05:00:00+00 |              360 |      -9.49 | critical
+ SwiftCold Logistics | MH38UH4608      | 2026-09-30 09:00:00+00 |             1095 |      13.70 | critical
+ SwiftCold Logistics | MH15CL1344      | 2026-08-23 10:30:00+00 |              375 |      10.01 | critical
+(10 rows)
+
+Time: 1.169 ms
+=== Q18. Carrier ranking: excursions per 1000 transit hours (RANK, NTILE) ===
+       carrier       | legs_completed | transit_hours | vehicle_excursions | excursions_per_1000h | rank_best_first | tercile 
+---------------------+----------------+---------------+--------------------+----------------------+-----------------+---------
+ FrostLine Carriers  |            229 |        2549.7 |                 19 |                 7.45 |               1 |       1
+ SwiftCold Logistics |            254 |        2738.3 |                 21 |                 7.67 |               2 |       1
+ IceRoute Movers     |            206 |        2212.2 |                 20 |                 9.04 |               3 |       2
+ ChillChain Express  |            216 |        2670.0 |                 25 |                 9.36 |               4 |       2
+ PolarPath Transport |            186 |        2178.1 |                 23 |                10.56 |               5 |       3
+(5 rows)
+
+Time: 1.988 ms
+=== Q19. Leg duration percentiles by vehicle type (ordered-set aggregates) ===
+   vehicle_type   | legs |  median  |      p90       |     worst      
+------------------+------+----------+----------------+----------------
+ reefer_truck     |  695 | 13:12:00 | 1 day 01:39:36 | 1 day 11:38:00
+ refrigerated_van |  291 | 04:19:00 | 07:16:00       | 08:00:00
+ ultra_cold_truck |  105 | 08:14:00 | 1 day 01:33:48 | 1 day 10:42:00
+(3 rows)
+
+Time: 1.190 ms
+=== Q20. Integrity check: handoffs whose sender is NOT the previous receiver (should return 0 rows) ===
+ batch_id | handoff_id | from_custodian_id | prev_to 
+----------+------------+-------------------+---------
+(0 rows)
+
+Time: 1.880 ms
+=== Q21. Temperature at departure vs arrival of each leg (FIRST_VALUE / LAST_VALUE) ===
+ leg_id | registration_no | temp_at_departure | temp_at_arrival | max_in_transit 
+--------+-----------------+-------------------+-----------------+----------------
+      1 | TN12CW2113      |            -19.52 |          -18.51 |         -18.33
+      2 | KA28ZU8973      |            -75.18 |          -75.46 |         -72.91
+      3 | TN48LB1821      |              4.92 |            5.42 |           6.21
+      4 | DL09VV8744      |              5.49 |            5.98 |           6.47
+      5 | TN10GK4566      |              4.96 |            5.75 |           5.80
+      6 | TN04VU1998      |              4.34 |            5.06 |           5.57
+      7 | KA29UD1828      |              5.08 |            5.51 |           5.56
+      8 | MH43XM8177      |              3.88 |            4.77 |           4.96
+(8 rows)
+
+Time: 2.604 ms
+=== Q22. Running exposure total per batch and the moment it crossed its allowance (SUM OVER) ===
+     batch_code     |       crossed_at       | running_total | allowance 
+--------------------+------------------------+---------------+-----------
+ POL-30-2605-0014   | 2026-05-24 22:30:00+00 |           105 |        60
+ SAH-37-2605-0018   | 2026-05-17 05:00:00+00 |           164 |        60
+ TUN-40-2605-0014   | 2026-05-25 23:00:00+00 |           315 |        90
+ KES-08-2605-0019   | 2026-06-10 22:45:00+00 |           195 |       180
+ SAH-34-2605-0014-A | 2026-05-25 23:00:00+00 |           315 |       120
+ SAH-34-2605-0014-B | 2026-06-03 00:00:00+00 |           300 |       120
+ SAH-38-2605-0026-B | 2026-06-08 15:00:00+00 |          1125 |       240
+ POL-28-2605-0019   | 2026-06-10 22:45:00+00 |           296 |       120
+ POL-31-2605-0005   | 2026-06-25 05:45:00+00 |           165 |        60
+ VEG-46-2605-0032   | 2026-06-03 00:00:00+00 |           300 |        90
+(10 rows)
+
+Time: 7.279 ms
+=== Q23. Pivot with FILTER: monthly excursion counts per temperature class ===
+  month  | fridge | freezer | ultra | total 
+---------+--------+---------+-------+-------
+ 2026-05 |     17 |      11 |     4 |    32
+ 2026-06 |     32 |       8 |     5 |    45
+ 2026-07 |     16 |       5 |    10 |    31
+ 2026-08 |     19 |       7 |    10 |    36
+ 2026-09 |     25 |       8 |     2 |    35
+ 2026-10 |     15 |      10 |     3 |    28
+(6 rows)
+
+Time: 0.501 ms
+=== Q24. Ledger self-check with LAG: every block must point at its predecessor (expect 0 rows) ===
+ block_no | prev_hash | prev_row_hash 
+----------+-----------+---------------
+(0 rows)
+
+Time: 2.194 ms
+=== Q25. Lots still in circulation that expire within 60 days of the data end, with their location ===
+    batch_code    |     product      |  status   | current_holder | expires_on | days_left_at_data_end 
+------------------+------------------+-----------+----------------+------------+-----------------------
+ VEG-50-2610-0002 | Vega Trastuzumab | delivered | PHC Dehradun   | 2026-12-02 |                    31
+(1 row)
+
+Time: 1.027 ms
+=== Bonus: dashboards ===
+ batch_id |    batch_code    |          product           | class_code |   status    | excursion_minutes | allowance_minutes | exposure_ratio | n_excursions | n_critical_excursions |   risk_level    |       current_holder        
+----------+------------------+----------------------------+------------+-------------+-------------------+-------------------+----------------+--------------+-----------------------+-----------------+-----------------------------
+      449 | KES-12-2610-0027 | Kestrel Measles-Rubella    | FREEZER    | quarantined |               360 |               120 |          3.000 |            1 |                     1 | SPOILAGE LIKELY | Riverside Hospital Guwahati
+      402 | KES-11-2609-0024 | Kestrel Plasma Factor VIII | FREEZER    | quarantined |               270 |               240 |          1.125 |            1 |                     1 | SPOILAGE LIKELY | Riverside Hospital Guwahati
+      404 | KES-13-2609-0037 | Kestrel Oral Polio bOPV    | FREEZER    | delivered   |               270 |               360 |          0.750 |            1 |                     1 | SPOILAGE LIKELY | Riverside Hospital Guwahati
+(3 rows)
+
+Time: 0.751 ms
+              facility               |   month    | pct_in_range | excursions | compliance_status 
+-------------------------------------+------------+--------------+------------+-------------------
+ Riverside Hospital Guwahati         | 2026-10-01 |        99.32 |          2 | NON-COMPLIANT
+ Lucknow Distribution Centre         | 2026-10-01 |        99.33 |          2 | NON-COMPLIANT
+ Meridian Pharma Plant Ahmedabad     | 2026-10-01 |        99.43 |          1 | NON-COMPLIANT
+ Kestrel Vaccines Plant Hyderabad    | 2026-10-01 |        99.46 |          2 | NON-COMPLIANT
+ Jaipur Distribution Centre          | 2026-10-01 |        99.59 |          2 | NON-COMPLIANT
+ Aurora Biologics Plant Pune         | 2026-10-01 |        99.62 |          1 | NON-COMPLIANT
+ Kolkata Cold Store                  | 2026-10-01 |        99.75 |          1 | NON-COMPLIANT
+ Polaris Life Sciences Plant Chennai | 2026-10-01 |        99.83 |          1 | NON-COMPLIANT
+ Tundra BioPharma Plant Vadodara     | 2026-10-01 |        99.83 |          1 | WATCH
+ PHC Ranchi                          | 2026-10-01 |        99.83 |          1 | WATCH
+(10 rows)
+
+Time: 0.645 ms

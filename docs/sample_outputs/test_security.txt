@@ -1,0 +1,46 @@
+Pager usage is off.
+SET
+SET
+SET
+psql:sql/tests/test_security.sql:37: NOTICE:  PASS T1: trans_swiftcold sees 160 shipments, all of them SwiftCold's
+DO
+psql:sql/tests/test_security.sql:46: NOTICE:  PASS T2: FrostLine shipments and their legs are invisible (RLS filters, no error)
+DO
+psql:sql/tests/test_security.sql:55: NOTICE:  PASS T3: sees 153 of 483 batches; security_invoker view returns the same subset
+DO
+psql:sql/tests/test_security.sql:71: NOTICE:  PASS T4: sensor_readings -> permission denied
+psql:sql/tests/test_security.sql:71: NOTICE:  PASS T4: materialized view (no RLS) -> permission denied
+DO
+psql:sql/tests/test_security.sql:88: NOTICE:  PASS T5: ledger is not readable by transporters
+psql:sql/tests/test_security.sql:88: NOTICE:  PASS T5: direct INSERT INTO ledger rejected (only triggers may append)
+DO
+psql:sql/tests/test_security.sql:96: NOTICE:  PASS T6: register_handoff() on a FrostLine-only batch -> "not found or not visible"
+DO
+RESET
+SET
+psql:sql/tests/test_security.sql:109: NOTICE:  PASS T7: mfr_aurora sees only Aurora batches (59 rows)
+DO
+psql:sql/tests/test_security.sql:118: NOTICE:  PASS T8: INSERT of a competitor's batch -> "new row violates row-level security policy"
+DO
+RESET
+SET
+psql:sql/tests/test_security.sql:137: NOTICE:  PASS T9: inspector sees all 483 batches, dashboards and verify_ledger()
+psql:sql/tests/test_security.sql:137: NOTICE:  PASS T9: inspector UPDATE ledger -> permission denied
+DO
+RESET
+SET
+psql:sql/tests/test_security.sql:155: NOTICE:  PASS T10: even admin cannot DELETE from ledger
+psql:sql/tests/test_security.sql:155: NOTICE:  PASS T10: even admin cannot UPDATE custody_handoffs (append-only)
+DO
+RESET
+BEGIN
+DO
+SET
+psql:sql/tests/test_security.sql:208: NOTICE:  PASS T11: handoff from a custodian that does not hold the batch -> rejected
+psql:sql/tests/test_security.sql:208: NOTICE:  PASS T12: trans_swiftcold recorded handoff 2758 (warehouse -> own truck), batch now in_transit
+DO
+RESET
+psql:sql/tests/test_security.sql:218: NOTICE:  PASS T13: block 2967 sealed by trans_swiftcold, chain still valid
+DO
+ROLLBACK
+All security tests passed.

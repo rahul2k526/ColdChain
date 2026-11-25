@@ -1,0 +1,51 @@
+deadlock_timeout = 1s
+
+=== 1. RACE: naive check-then-insert, READ COMMITTED ===
+  batch DEMO-RACE-1222381 is at the plant; two dispatchers hand it to two different trucks
+  [  0.02s] Session A reads holder = 1 (plant 1) -> check passes
+  [  0.02s] Session B reads holder = 1 (plant 1) -> check passes
+  [  0.03s] Session A inserted handoff 2763: plant -> vehicle 31, COMMIT ok
+  [  0.03s] Session B inserted handoff 2764: plant -> vehicle 32, COMMIT ok
+      handoff 2762: PRODUCTION -> Aurora Biologics Plant Pune
+      handoff 2763: Aurora Biologics Plant Pune -> Vehicle MH43XM8177
+      handoff 2764: Aurora Biologics Plant Pune -> Vehicle MH34RD5061
+      chain violations (Q20 check): 1  <-- CUSTODY FORKED
+  -> both checks read the same committed state; neither write blocked the other (lost update / write skew)
+
+=== 2. FIX #1: register_handoff() = SELECT ... FOR UPDATE on the batch row ===
+  [  0.04s] Session A calls register_handoff(batch, plant -> vehicle 31)
+  [  0.05s] Session A got handoff 2766 after waiting 0.01s; holding the lock 2.0s before COMMIT
+  [  0.34s] Session B calls register_handoff(batch, plant -> vehicle 32)
+  [  2.05s] Session A COMMIT
+  [  2.06s] Session B waited 1.72s, then REJECTED: ERROR:  custody chain violation: batch DEMO-LOCK-1222406 is held by Vehicle MH43XM8177 (id 31), not by id 1
+      handoff 2765: PRODUCTION -> Aurora Biologics Plant Pune
+      handoff 2766: Aurora Biologics Plant Pune -> Vehicle MH43XM8177
+      chain violations (Q20 check): 0  (consistent)
+
+=== 3. FIX #2: same naive logic, but SERIALIZABLE isolation (SSI) ===
+  [  2.07s] Session A attempt 1: reads holder = 1
+  [  2.07s] Session B attempt 1: reads holder = 1
+  [  2.07s] Session A COMMIT ok
+  [  2.08s] Session B SQLSTATE 40001 serialization_failure -> retry (ERROR:  could not serialize access due to read/write dependencies amon...)
+  [  2.08s] Session B attempt 2: reads holder = 31
+  [  2.08s] Session B holder is no longer the plant -> application aborts cleanly (no fork)
+      handoff 2767: PRODUCTION -> Aurora Biologics Plant Pune
+      handoff 2769: Aurora Biologics Plant Pune -> Vehicle MH43XM8177
+      chain violations (Q20 check): 0  (consistent)
+
+=== 4. DEADLOCK: two sessions lock two batches in opposite order ===
+  [  2.09s] Session B locked batch 489
+  [  2.09s] Session A locked batch 488
+  [  2.09s] Session A now wants batch 489 ...
+  [  2.09s] Session B now wants batch 488 ...
+  [  3.09s] Session B locked batch 488
+  [  3.09s] Session A SQLSTATE 40P01 deadlock_detected -> chosen as victim, rolled back
+  [  3.10s] Session B COMMIT
+  -> fix: every session locks rows in the same global order (ORDER BY batch_id FOR UPDATE)
+  [  3.10s] Session A locked both batches in id order [488, 489] after waiting 0.00s; working 1s
+  [  4.11s] Session A COMMIT
+  [  4.11s] Session B locked both batches in id order [488, 489] after waiting 0.80s; working 1s
+  [  5.11s] Session B COMMIT
+  -> no deadlock: Session B simply waited for Session A
+
+Cleanup: removed 5 demo batches and their ledger tail; verify_ledger() valid=True (2966 blocks)

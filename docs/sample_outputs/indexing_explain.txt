@@ -1,0 +1,364 @@
+SET
+Pager usage is off.
+Timing is on.
+--- 0. Partitions of sensor_readings and their sizes ---
+        partition        |                                  bounds                                  | approx_rows | total_size 
+-------------------------+--------------------------------------------------------------------------+-------------+------------
+ sensor_readings_2026_05 | FOR VALUES FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00') |      293933 | 26 MB
+ sensor_readings_2026_06 | FOR VALUES FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00') |      284736 | 25 MB
+ sensor_readings_2026_07 | FOR VALUES FROM ('2026-07-01 00:00:00+00') TO ('2026-08-01 00:00:00+00') |      293910 | 26 MB
+ sensor_readings_2026_08 | FOR VALUES FROM ('2026-08-01 00:00:00+00') TO ('2026-09-01 00:00:00+00') |      293570 | 26 MB
+ sensor_readings_2026_09 | FOR VALUES FROM ('2026-09-01 00:00:00+00') TO ('2026-10-01 00:00:00+00') |      284543 | 25 MB
+ sensor_readings_2026_10 | FOR VALUES FROM ('2026-10-01 00:00:00+00') TO ('2026-11-01 00:00:00+00') |      294108 | 26 MB
+ sensor_readings_2026_11 | FOR VALUES FROM ('2026-11-01 00:00:00+00') TO ('2026-12-01 00:00:00+00') |           0 | 8192 bytes
+ sensor_readings_2026_12 | FOR VALUES FROM ('2026-12-01 00:00:00+00') TO ('2027-01-01 00:00:00+00') |           0 | 8192 bytes
+ sensor_readings_default | DEFAULT                                                                  |           0 | 8192 bytes
+(9 rows)
+
+Time: 2.920 ms
+--- A. BEFORE: un-partitioned heap with NO indexes ---
+psql:sql/07_indexing_partitioning.sql:35: NOTICE:  table "bench_flat" does not exist, skipping
+DROP TABLE
+Time: 0.119 ms
+SELECT 1744800
+Time: 985.207 ms
+VACUUM
+Time: 264.201 ms
+ bench_flat_size |  rows   
+-----------------+---------
+ 101 MB          | 1744800
+(1 row)
+
+Time: 46.019 ms
+A/W1
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather (actual time=49.946..54.375 rows=96 loops=1)
+   Workers Planned: 2
+   Workers Launched: 2
+   Buffers: shared hit=2176 read=10688
+   ->  Parallel Seq Scan on bench_flat (actual time=42.682..47.464 rows=32 loops=3)
+         Filter: ((read_at >= '2026-09-10 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-09-11 00:00:00+00'::timestamp with time zone) AND (sensor_id = 42))
+         Rows Removed by Filter: 581568
+         Buffers: shared hit=2176 read=10688
+ Planning:
+   Buffers: shared hit=12
+ Planning Time: 0.099 ms
+ Execution Time: 54.400 ms
+(12 rows)
+
+Time: 55.375 ms
+A/W2
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize GroupAggregate (actual time=67.785..67.972 rows=99 loops=1)
+   Group Key: sensor_id
+   Buffers: shared hit=2288 read=10592
+   ->  Gather Merge (actual time=67.769..67.854 rows=143 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2288 read=10592
+         ->  Sort (actual time=60.146..60.152 rows=48 loops=3)
+               Sort Key: sensor_id
+               Sort Method: quicksort  Memory: 32kB
+               Buffers: shared hit=2288 read=10592
+               Worker 0:  Sort Method: quicksort  Memory: 27kB
+               Worker 1:  Sort Method: quicksort  Memory: 28kB
+               ->  Partial HashAggregate (actual time=60.086..60.106 rows=48 loops=3)
+                     Group Key: sensor_id
+                     Batches: 1  Memory Usage: 48kB
+                     Buffers: shared hit=2272 read=10592
+                     Worker 0:  Batches: 1  Memory Usage: 32kB
+                     Worker 1:  Batches: 1  Memory Usage: 32kB
+                     ->  Parallel Seq Scan on bench_flat (actual time=35.048..53.562 rows=22112 loops=3)
+                           Filter: ((read_at >= '2026-09-01 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-09-08 00:00:00+00'::timestamp with time zone))
+                           Rows Removed by Filter: 559488
+                           Buffers: shared hit=2272 read=10592
+ Planning:
+   Buffers: shared hit=18
+ Planning Time: 0.119 ms
+ Execution Time: 68.011 ms
+(27 rows)
+
+Time: 68.568 ms
+A/W3
+                                                                                             QUERY PLAN                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual time=80.429..82.640 rows=1 loops=1)
+   Buffers: shared hit=2368 read=10496
+   ->  Gather (actual time=77.693..82.626 rows=3 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2368 read=10496
+         ->  Partial Aggregate (actual time=73.369..73.370 rows=1 loops=3)
+               Buffers: shared hit=2368 read=10496
+               ->  Parallel Seq Scan on bench_flat (actual time=57.744..73.349 rows=67 loops=3)
+                     Filter: ((read_at >= '2026-10-01 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-11-01 00:00:00+00'::timestamp with time zone) AND (temperature_c > '8'::numeric))
+                     Rows Removed by Filter: 581533
+                     Buffers: shared hit=2368 read=10496
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.104 ms
+ Execution Time: 82.664 ms
+(16 rows)
+
+Time: 83.338 ms
+A/W4
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
+ Nested Loop (actual time=190.926..7603.279 rows=99 loops=1)
+   Buffers: shared hit=243938 read=1029600
+   ->  Seq Scan on sensors s (actual time=0.013..0.116 rows=99 loops=1)
+         Buffers: shared hit=2
+   ->  Limit (actual time=75.540..75.541 rows=1 loops=99)
+         Buffers: shared hit=243936 read=1029600
+         ->  Sort (actual time=75.535..75.535 rows=1 loops=99)
+               Sort Key: b.read_at DESC
+               Sort Method: top-N heapsort  Memory: 25kB
+               Buffers: shared hit=243936 read=1029600
+               ->  Seq Scan on bench_flat b (actual time=6.247..73.715 rows=17624 loops=99)
+                     Filter: (sensor_id = s.sensor_id)
+                     Rows Removed by Filter: 1727176
+                     Buffers: shared hit=243936 read=1029600
+ Planning:
+   Buffers: shared hit=81 read=4
+ Planning Time: 0.328 ms
+ Execution Time: 7619.647 ms
+(18 rows)
+
+Time: 7620.732 ms (00:07.621)
+--- B. + composite B-tree (sensor_id, read_at) ---
+CREATE INDEX
+Time: 1112.451 ms (00:01.112)
+ANALYZE
+Time: 117.354 ms
+ btree_size 
+------------
+ 53 MB
+(1 row)
+
+Time: 0.322 ms
+B/W1
+                                                                                  QUERY PLAN                                                                                   
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on bench_flat (actual time=0.044..0.060 rows=96 loops=1)
+   Recheck Cond: ((sensor_id = 42) AND (read_at >= '2026-09-10 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-09-11 00:00:00+00'::timestamp with time zone))
+   Heap Blocks: exact=2
+   Buffers: shared read=6
+   ->  Bitmap Index Scan on bench_flat_btree (actual time=0.033..0.033 rows=96 loops=1)
+         Index Cond: ((sensor_id = 42) AND (read_at >= '2026-09-10 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-09-11 00:00:00+00'::timestamp with time zone))
+         Buffers: shared read=4
+ Planning:
+   Buffers: shared hit=15 read=1
+ Planning Time: 0.137 ms
+ Execution Time: 0.075 ms
+(11 rows)
+
+Time: 0.427 ms
+B/W4
+                                                    QUERY PLAN                                                     
+-------------------------------------------------------------------------------------------------------------------
+ Nested Loop (actual time=0.030..0.925 rows=99 loops=1)
+   Buffers: shared hit=267 read=131
+   ->  Seq Scan on sensors s (actual time=0.005..0.015 rows=99 loops=1)
+         Buffers: shared hit=2
+   ->  Limit (actual time=0.009..0.009 rows=1 loops=99)
+         Buffers: shared hit=265 read=131
+         ->  Index Scan Backward using bench_flat_btree on bench_flat b (actual time=0.008..0.008 rows=1 loops=99)
+               Index Cond: (sensor_id = s.sensor_id)
+               Buffers: shared hit=265 read=131
+ Planning Time: 0.083 ms
+ Execution Time: 0.946 ms
+(11 rows)
+
+Time: 1.250 ms
+--- C. + BRIN on read_at (tiny index for time-range scans) ---
+CREATE INDEX
+Time: 268.012 ms
+ANALYZE
+Time: 148.002 ms
+ brin_size 
+-----------
+ 32 kB
+(1 row)
+
+Time: 0.380 ms
+C/W2
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate (actual time=51.745..51.808 rows=99 loops=1)
+   Group Key: sensor_id
+   Batches: 1  Memory Usage: 80kB
+   Buffers: shared hit=488 read=1662
+   ->  Bitmap Heap Scan on bench_flat (actual time=0.711..36.710 rows=66336 loops=1)
+         Recheck Cond: ((read_at >= '2026-09-01 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-09-08 00:00:00+00'::timestamp with time zone))
+         Rows Removed by Index Recheck: 220896
+         Heap Blocks: lossy=2144
+         Buffers: shared hit=488 read=1662
+         ->  Bitmap Index Scan on bench_flat_brin (actual time=0.133..0.134 rows=21440 loops=1)
+               Index Cond: ((read_at >= '2026-09-01 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-09-08 00:00:00+00'::timestamp with time zone))
+               Buffers: shared hit=6
+ Planning:
+   Buffers: shared hit=19
+ Planning Time: 0.191 ms
+ Execution Time: 51.855 ms
+(16 rows)
+
+Time: 52.428 ms
+C/W3
+                                                                                 QUERY PLAN                                                                                 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual time=43.810..49.288 rows=1 loops=1)
+   Buffers: shared hit=2211
+   ->  Gather (actual time=43.089..49.277 rows=3 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=2211
+         ->  Partial Aggregate (actual time=17.453..17.454 rows=1 loops=3)
+               Buffers: shared hit=2211
+               ->  Parallel Bitmap Heap Scan on bench_flat (actual time=0.674..17.439 rows=67 loops=3)
+                     Recheck Cond: ((read_at >= '2026-10-01 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-11-01 00:00:00+00'::timestamp with time zone))
+                     Rows Removed by Index Recheck: 492
+                     Filter: (temperature_c > '8'::numeric)
+                     Rows Removed by Filter: 97969
+                     Heap Blocks: lossy=1973
+                     Buffers: shared hit=2211
+                     ->  Bitmap Index Scan on bench_flat_brin (actual time=0.312..0.313 rows=22080 loops=1)
+                           Index Cond: ((read_at >= '2026-10-01 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-11-01 00:00:00+00'::timestamp with time zone))
+                           Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.170 ms
+ Execution Time: 49.326 ms
+(22 rows)
+
+Time: 49.939 ms
+--- D. AFTER: partitioned table (PK B-tree per partition) + BRIN(read_at) ---
+CREATE INDEX
+Time: 280.111 ms
+CREATE INDEX
+Time: 167.168 ms
+ANALYZE
+Time: 479.726 ms
+D/W1 (pruning to the September partition + PK index)
+                                                                               QUERY PLAN                                                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using sensor_readings_2026_09_pkey on sensor_readings_2026_09 sensor_readings (actual time=0.024..0.035 rows=96 loops=1)
+   Index Cond: ((sensor_id = 42) AND (read_at >= '2026-09-10 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-09-11 00:00:00+00'::timestamp with time zone))
+   Buffers: shared hit=2 read=2
+ Planning:
+   Buffers: shared hit=91 read=1
+ Planning Time: 0.342 ms
+ Execution Time: 0.050 ms
+(7 rows)
+
+Time: 0.628 ms
+D/W2
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize GroupAggregate (actual time=22.852..25.662 rows=99 loops=1)
+   Group Key: sensor_readings.sensor_id
+   Buffers: shared hit=2112
+   ->  Gather Merge (actual time=22.842..25.544 rows=144 loops=1)
+         Workers Planned: 1
+         Workers Launched: 1
+         Buffers: shared hit=2112
+         ->  Sort (actual time=14.831..14.836 rows=72 loops=2)
+               Sort Key: sensor_readings.sensor_id
+               Sort Method: quicksort  Memory: 34kB
+               Buffers: shared hit=2112
+               Worker 0:  Sort Method: quicksort  Memory: 29kB
+               ->  Partial HashAggregate (actual time=14.778..14.800 rows=72 loops=2)
+                     Group Key: sensor_readings.sensor_id
+                     Batches: 1  Memory Usage: 80kB
+                     Buffers: shared hit=2104
+                     Worker 0:  Batches: 1  Memory Usage: 48kB
+                     ->  Parallel Seq Scan on sensor_readings_2026_09 sensor_readings (actual time=0.039..9.900 rows=33168 loops=2)
+                           Filter: ((read_at >= '2026-09-01 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-09-08 00:00:00+00'::timestamp with time zone))
+                           Rows Removed by Filter: 109104
+                           Buffers: shared hit=2104
+ Planning:
+   Buffers: shared hit=4
+ Planning Time: 0.109 ms
+ Execution Time: 25.701 ms
+(25 rows)
+
+Time: 26.059 ms
+D/W3 (only sensor_readings_2026_10 is scanned)
+                                                                            QUERY PLAN                                                                            
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=0.046..0.046 rows=1 loops=1)
+   Buffers: shared hit=1 read=1
+   ->  Index Only Scan using sensor_readings_2026_10_read_at_sensor_id_idx on sensor_readings_2026_10 sensor_readings (actual time=0.015..0.032 rows=201 loops=1)
+         Index Cond: ((read_at >= '2026-10-01 00:00:00+00'::timestamp with time zone) AND (read_at < '2026-11-01 00:00:00+00'::timestamp with time zone))
+         Heap Fetches: 0
+         Buffers: shared hit=1 read=1
+ Planning:
+   Buffers: shared hit=49 read=1
+ Planning Time: 0.373 ms
+ Execution Time: 0.058 ms
+(10 rows)
+
+Time: 0.626 ms
+D/W4
+                                                                     QUERY PLAN                                                                     
+----------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop (actual time=0.097..5.002 rows=99 loops=1)
+   Buffers: shared hit=2385 read=587 written=61
+   ->  Seq Scan on sensors s (actual time=0.005..0.018 rows=99 loops=1)
+         Buffers: shared hit=2
+   ->  Limit (actual time=0.050..0.050 rows=1 loops=99)
+         Buffers: shared hit=2383 read=587 written=61
+         ->  Merge Append (actual time=0.049..0.049 rows=1 loops=99)
+               Sort Key: b.read_at DESC
+               Buffers: shared hit=2383 read=587 written=61
+               ->  Index Scan Backward using sensor_readings_2026_05_pkey on sensor_readings_2026_05 b_1 (actual time=0.008..0.008 rows=1 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=293 read=103 written=11
+               ->  Index Scan Backward using sensor_readings_2026_06_pkey on sensor_readings_2026_06 b_2 (actual time=0.009..0.009 rows=1 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=293 read=103 written=10
+               ->  Index Scan Backward using sensor_readings_2026_07_pkey on sensor_readings_2026_07 b_3 (actual time=0.007..0.007 rows=1 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=292 read=104 written=11
+               ->  Index Scan Backward using sensor_readings_2026_08_pkey on sensor_readings_2026_08 b_4 (actual time=0.007..0.007 rows=1 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=293 read=103 written=10
+               ->  Index Scan Backward using sensor_readings_2026_09_pkey on sensor_readings_2026_09 b_5 (actual time=0.009..0.009 rows=1 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=297 read=99 written=10
+               ->  Index Scan Backward using sensor_readings_2026_10_pkey on sensor_readings_2026_10 b_6 (actual time=0.007..0.007 rows=1 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=321 read=75 written=9
+               ->  Index Scan Backward using sensor_readings_2026_11_pkey on sensor_readings_2026_11 b_7 (actual time=0.000..0.000 rows=0 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=198
+               ->  Index Scan Backward using sensor_readings_2026_12_pkey on sensor_readings_2026_12 b_8 (actual time=0.000..0.000 rows=0 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=198
+               ->  Index Scan Backward using sensor_readings_default_pkey on sensor_readings_default b_9 (actual time=0.001..0.001 rows=0 loops=99)
+                     Index Cond: (sensor_id = s.sensor_id)
+                     Buffers: shared hit=198
+ Planning:
+   Buffers: shared hit=143 read=7
+ Planning Time: 0.685 ms
+ Execution Time: 5.046 ms
+(40 rows)
+
+Time: 6.105 ms
+--- Partition maintenance is a metadata operation ---
+e.g. archive May:  ALTER TABLE sensor_readings DETACH PARTITION sensor_readings_2026_05;
+e.g. next month :  SELECT create_month_partitions(DATE '2027-01-01', DATE '2027-02-01');
+--- Index sizes ---
+                     index                     |  size   
+-----------------------------------------------+---------
+ sensor_readings_2026_09_pkey                  | 8768 kB
+ bench_flat_btree                              | 53 MB
+ bench_flat_brin                               | 32 kB
+ sensor_readings_2026_09_read_at_idx           | 24 kB
+ sensor_readings_2026_09_read_at_sensor_id_idx | 32 kB
+(5 rows)
+
+Time: 0.451 ms
+DROP TABLE
+Time: 42.190 ms
