@@ -26,7 +26,8 @@ import time
 
 import psycopg2
 import psycopg2.extras
-from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+import ai_copilot
+from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 
 DB = dict(host=os.getenv("PGHOST", "localhost"), port=int(os.getenv("PGPORT", "5433")),
           dbname=os.getenv("PGDATABASE", "coldchain"))
@@ -586,6 +587,89 @@ def ledger():
     feed = q("SELECT block_no, event_type, summary, hash_prefix, created_by, created_at FROM v_ledger_feed "
              "ORDER BY block_no DESC LIMIT 15")
     return render_template("ledger.html", status=status, audit=audit, feed=feed)
+
+
+# --------------------------------------------------------------------------- live map
+# One row per trip (shipment leg). Shipments, legs and cargo come from the row-level-secured tables,
+# temperatures from v_my_trip_temps (sql/10_live_map.sql), so every user only gets their own trips.
+TRIPS_SQL = """
+SELECT l.leg_id AS id, s.shipment_code AS code, s.status, l.leg_no, o.name AS carrier, v.name AS truck,
+       l.from_facility_id AS a, l.to_facility_id AS b,
+       extract(epoch FROM l.departed_at)::bigint AS dep, extract(epoch FROM l.arrived_at)::bigint AS arr,
+       extract(epoch FROM s.planned_arrival)::bigint AS plan,
+       t.class_code AS cls, t.min_temp_c::float AS lo, t.max_temp_c::float AS hi,
+       t.minutes, t.temps::float[] AS temps, t.excursions,
+       (SELECT coalesce(json_agg(json_build_object('code', b.batch_code, 'product', p.name, 'qty', b.quantity)
+                                 ORDER BY b.batch_code), '[]'::json)
+        FROM shipment_batches sb JOIN batches b ON b.batch_id = sb.batch_id
+        JOIN products p ON p.product_id = b.product_id WHERE sb.shipment_id = s.shipment_id) AS cargo
+FROM shipment_legs l
+JOIN shipments s       ON s.shipment_id = l.shipment_id
+JOIN organizations o   ON o.org_id = s.carrier_id
+JOIN custodians v      ON v.custodian_id = l.vehicle_id
+JOIN v_my_trip_temps t ON t.leg_id = l.leg_id
+WHERE l.departed_at IS NOT NULL
+ORDER BY l.departed_at, l.leg_id"""
+
+
+@app.route("/map")
+@login_required()
+def live_map():
+    return render_template("map.html")
+
+
+@app.route("/map/data")
+@login_required()
+def map_data():
+    places = q("""SELECT custodian_id AS id, name, city, facility_type AS type, latitude::float AS lat, longitude::float AS lon
+                  FROM custodians WHERE custodian_kind = 'facility' AND latitude IS NOT NULL AND longitude IS NOT NULL""")
+    resp = jsonify(places=places, trips=q(TRIPS_SQL))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# --------------------------------------------------------------------------- ask AI
+AI_EXAMPLES = ["Which batches are at risk, and why?", "Which shipments are not delivered yet?",
+               "Which batches had a problem reported at handoff?"]
+AI_PER_MINUTE = 6
+AI_CALLS = {}                      # username -> times of recent questions (limits cost)
+
+
+def ai_connection():
+    """Separate connection for AI-written SQL: the user's own role, READ ONLY, with a time limit."""
+    conn = db_connect()
+    conn.set_session(readonly=True)
+    with conn.cursor() as cur:
+        cur.execute("SET search_path = coldchain, public")
+        cur.execute("SELECT set_config('statement_timeout', %s, false)", (str(ai_copilot.QUERY_TIMEOUT_MS),))
+        cur.execute("SELECT set_config('role', %s, false)", (session["user"],))      # last: nobody can switch after this
+    conn.commit()
+    return conn
+
+
+@app.route("/ask", methods=["GET", "POST"])
+@login_required()
+def ask_ai():
+    question, error, result = "", None, None
+    if request.method == "POST":
+        question = (request.form.get("question") or "").strip()
+        recent = [t for t in AI_CALLS.get(session["user"], []) if time.time() - t < 60]
+        if not 5 <= len(question) <= 300:
+            error = "Please ask a question of 5 to 300 characters."
+        elif len(recent) >= AI_PER_MINUTE:
+            error = "That's a lot of questions at once. Please wait a minute."
+        else:
+            AI_CALLS[session["user"]] = recent + [time.time()]
+            conn = ai_connection()
+            try:
+                who = session["role"] + (f" at {session['org']}" if session.get("org") else "")
+                result = ai_copilot.ask(conn, question, who)
+            except ai_copilot.CopilotError as e:
+                error = str(e)
+            finally:
+                conn.close()
+    return render_template("ask.html", question=question, error=error, result=result, examples=AI_EXAMPLES,
+                           configured=ai_copilot.is_configured())
 
 
 @app.errorhandler(403)

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Ask AI</h1>
+<form method="post" class="card form">
+  <p class="muted">Ask in plain English. The AI writes the SQL, but PostgreSQL runs it as <code>{{ me }}</code>, read-only,
+  so you only ever get data you are allowed to see. Your question and the matching rows are sent to OpenAI.</p>
+  {% if not configured %}<div class="flash warning">No AI key is set up yet. See "Ask AI" in the README.</div>{% endif %}
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="question">Your question *</label>
+  <textarea id="question" name="question" rows="2" required minlength="5" maxlength="300">{{ question }}</textarea>
+  <div class="help">Takes a few seconds. AI can be wrong, so check the rows below the answer.</div>
+  <button class="btn primary">Ask</button>
+</form>
+<form method="post" class="examples">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <span class="muted">Try:</span>
+  {% for e in examples %}<button class="btn small" name="question" value="{{ e }}">{{ e }}</button>{% endfor %}
+</form>
+
+{% if result %}
+<section class="card">
+  <h2>{{ result.question }}</h2>
+  {% if result.refused %}<div class="flash error">The database did not run the AI's query: {{ result.refused }}. Try asking in a different way.</div>
+  {% else %}<p class="answer">{{ result.answer }}</p>
+  {% if result.sql %}<p class="muted">{% if result.truncated %}More than {{ result.rows|length }} rows found, showing the first {{ result.rows|length }}.{% else %}{{ result.rows|length }} row{{ '' if result.rows|length == 1 else 's' }} found.{% endif %}</p>{% endif %}
+  {% endif %}
+</section>
+{% if result.sql %}
+<section class="card">
+  <h2>What the database ran</h2>
+  <p class="muted">Run as <code>{{ me }}</code> ({{ my_role }}) · read-only</p>
+  <pre class="sql">{{ result.sql }}</pre>
+  {% if result.rows %}
+  <div class="scroll"><table><tr>{% for c in result.columns %}<th>{{ c }}</th>{% endfor %}</tr>
+  {% for r in result.rows %}<tr>{% for c in result.columns %}<td>{{ '-' if r[c] is none else r[c] }}</td>{% endfor %}</tr>{% endfor %}
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

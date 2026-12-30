@@ -3,7 +3,7 @@
 run_all.py -- one-command, cross-platform pipeline (Windows/macOS/Linux).
 
   python run_all.py            # schema + data + ML + ledger check (everything)
-  python run_all.py --schema   # (re)create schema only: 01,02,03,04,05,08
+  python run_all.py --schema   # (re)create schema only: 01,02,03,04,05,08,09,10
   python run_all.py --data     # schema + synthetic data
   python run_all.py --no-ml    # everything except model training
 
@@ -20,7 +20,7 @@ from db import connect
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCHEMA_FILES = ["01_schema.sql", "02_ledger.sql", "03_procedures.sql", "04_views.sql",
-                "05_security.sql", "08_ml.sql"]
+                "05_security.sql", "08_ml.sql", "09_ai_copilot.sql", "10_live_map.sql"]
 
 
 def apply_sql(files):

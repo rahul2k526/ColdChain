@@ -21,6 +21,8 @@ data, trains the models, and verifies the ledger independently.
 | Concurrency (race, FOR UPDATE, SERIALIZABLE, deadlock) | `demos/concurrency.md`, `python/concurrency_demo.py` |
 | Tamper demo | `demos/tamper_demo.md`, `demos/tamper_demo.sql` |
 | Bonus: Merkle root anchored on Ganache | `python/anchor_ganache.py` |
+| Ask AI: plain-English questions, permissions enforced by the database | `webapp/ai_copilot.py`, `sql/09_ai_copilot.sql`, `sql/tests/test_ai_copilot.sql` |
+| Live map with time replay, per-user trips | `webapp/static/map.js`, `sql/10_live_map.sql`, `sql/tests/test_live_map.sql` |
 | Web front end: forms, security, validation (Flask) | `webapp/app.py`, `webapp/templates/`, `webapp/ui_tests.py` |
 | Report outline, viva Q&A | `docs/report_outline.md`, `docs/viva_questions.md` |
 | Report components (PDF): DFD, normalization, forms/security/validation | `docs/DFD.pdf`, `docs/Normalization.pdf`, `docs/Component8.pdf` |
@@ -182,6 +184,36 @@ docs/   ER_diagram.md, normalization.md, report_outline.md, viva_questions.md, D
 scripts/ run_sql_demos.sh, run_sql_demos.ps1
 webapp/  app.py (Flask), templates/, static/style.css, ui_tests.py, screenshots/
 ```
+
+## Live map
+
+The **Live map** page replays every trip on a map of India. Press Play or drag the time slider; **Next problem** jumps to
+the next confirmed temperature excursion. Click a marker (or a trip in the list) for its cargo and temperature chart.
+
+* Positions are estimated between stops from the departure and arrival times. There is no GPS data.
+* A marker is one trip (shipment leg). Green: in range. Amber: within 10% of a limit, or one odd reading. Red: confirmed
+  excursion (at least 2 readings in a row, the same rule as `flag_excursions()`). Grey: no reading, or arrival not recorded.
+* Manufacturers and transporters see only their own trips; inspectors and admins see all.
+* It needs no internet: the outline is drawn in the page and is simplified, not survey-accurate.
+* On a database created before this feature, run `sql/10_live_map.sql` once as `postgres` (no data is changed).
+
+## Ask AI (optional, needs an OpenAI key and internet)
+
+Ask "Which batches are at risk, and why?" on the **Ask AI** page. The AI writes the SQL, but PostgreSQL runs it as the
+logged-in user, so a manufacturer and an inspector get different answers to the same question.
+
+The AI's SQL is treated as untrusted. It only runs through `ai_run_select()`: one read-only query under the user's own
+role, with row-level security, a time limit and a row limit. It cannot change data, and it cannot switch to another user.
+
+Setup (the key is never stored in this repository):
+
+* set the environment variable `OPENAI_API_KEY`, **or** create `webapp/.env` (ignored by git) containing
+  `AI_KEY_FILE=<path of an existing .env file that has OPENAI_API_KEY or LLM_API_KEY>`
+* optional: `AI_MODEL` (default `gpt-4o-mini`)
+* on a database created before this feature, run `sql/09_ai_copilot.sql` once as `postgres` (no data is changed)
+
+The question, the table descriptions and the rows the user may see are sent to OpenAI. AI answers can be wrong; the page
+always shows the SQL and the rows so they can be checked.
 
 ## Troubleshooting
 

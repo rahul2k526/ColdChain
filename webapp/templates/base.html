@@ -6,7 +6,7 @@
   <title>{% block title %}Cold-Chain Tracker{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
 <header class="topbar">
   <a class="brand" href="{{ url_for('dashboard') }}"><span class="logo">❄</span> Cold-Chain Tracker</a>
   {% if me %}
@@ -18,6 +18,8 @@
     {% if my_role in ('inspector', 'admin') %}<a href="{{ url_for('quarantine') }}">Quarantine</a>
       <a href="{{ url_for('ledger') }}">Ledger</a>{% endif %}
     <a href="{{ url_for('trace') }}">Trace batch</a>
+    <a href="{{ url_for('live_map') }}">Live map</a>
+    <a href="{{ url_for('ask_ai') }}">Ask AI</a>
   </nav>
   <div class="who">
     <span>{{ session.full_name }} <em>({{ my_role }}{% if session.org %}, {{ session.org }}{% endif %})</em></span>
@@ -35,5 +37,6 @@
   {% block content %}{% endblock %}
 </main>
 <footer>Every form is validated three times: in the browser (HTML5), on the server (Python) and in PostgreSQL (constraints &amp; triggers).</footer>
+{% block scripts %}{% endblock %}
 </body>
 </html>
