@@ -105,7 +105,7 @@ cd webapp
 python app.py                 # http://localhost:5000   (uses PGHOST/PGPORT, default localhost:5433)
 ```
 
-Log in as `mfr_aurora` (register batches), `trans_swiftcold` (record custody handoffs), `insp_ravi`
+Log in as `mfr_aurora` (register batches, plan shipments), `trans_swiftcold` (record custody handoffs), `insp_ravi`
 (quarantine, ledger verification) or `admin_asha` (everything); password `demo123`.
 The app connects as the no-privilege role `cc_webapp` and runs every request as `SET ROLE <user>`, so the
 database's GRANTs and row-level security apply to the web forms too. Passwords are checked by PostgreSQL.

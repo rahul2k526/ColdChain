@@ -19,7 +19,7 @@
   <div class="grid">
     <div>
       <label for="handoff_at">Handoff time (IST) *</label>
-      <input id="handoff_at" name="handoff_at" type="datetime-local" max="{{ now }}" required
+      <input id="handoff_at" name="handoff_at" type="datetime-local" step="1" max="{{ now }}" required
              value="{{ form.handoff_at or now }}" class="{{ 'invalid' if errors.handoff_at }}">
       {% if errors.handoff_at %}<div class="err">{{ errors.handoff_at }}</div>{% endif %}
     </div>

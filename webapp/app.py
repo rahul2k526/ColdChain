@@ -187,6 +187,15 @@ def v_date(form, field, label, errors):
         return None
 
 
+def v_datetime(form, field, label, errors):
+    raw = (form.get(field) or "").strip()
+    try:
+        return dt.datetime.fromisoformat(raw).replace(tzinfo=None)
+    except ValueError:
+        errors[field] = f"{label} must be a valid date and time."
+        return None
+
+
 def v_choice(form, field, label, errors, allowed):
     val = (form.get(field) or "").strip()
     if val not in allowed:
@@ -327,7 +336,110 @@ def new_batch():
                            today=today.isoformat())
 
 
-# --------------------------------------------------------------------------- form 2: custody handoff
+# --------------------------------------------------------------------------- form 2: plan a shipment
+# Batches still at their manufacturer's plant, not expired and not already on an open shipment.
+SHIPPABLE_SQL = """
+SELECT b.batch_id, b.batch_code, b.quantity, p.name AS product, p.class_code,
+       h.custodian_id AS holder_id, h.name AS holder
+FROM batches b
+JOIN products p   ON p.product_id = b.product_id
+JOIN custodians h ON h.custodian_id = current_custodian(b.batch_id)
+WHERE b.status = 'active' AND b.expires_on > current_date
+  AND h.facility_type = 'manufacturing_plant' AND h.org_id = p.manufacturer_id
+  AND NOT EXISTS (SELECT 1 FROM shipment_batches sb JOIN shipments s ON s.shipment_id = sb.shipment_id
+                  WHERE sb.batch_id = b.batch_id AND s.status IN ('planned','in_transit'))
+ORDER BY b.batch_id DESC"""
+
+
+@app.route("/shipments/new", methods=["GET", "POST"])
+@login_required("manufacturer", "admin")
+def new_shipment():
+    batches = {str(r["batch_id"]): r for r in q(SHIPPABLE_SQL)}
+    destinations = q("""SELECT custodian_id, name, facility_type FROM custodians
+                        WHERE facility_type IN ('hospital','clinic') ORDER BY facility_type DESC, name""")
+    carriers = q("""SELECT o.org_id, o.name FROM organizations o
+                    WHERE EXISTS (SELECT 1 FROM custodians c WHERE c.org_id = o.org_id AND c.custodian_kind = 'vehicle')
+                    ORDER BY o.name""")
+    now = dt.datetime.now().replace(second=0, microsecond=0)
+    form, errors = request.form, {}
+    if request.method == "POST":
+        code = v_required(form, "shipment_code", "Shipment code", errors, 40).upper()
+        if code and "shipment_code" not in errors and not BATCH_CODE_RE.match(code):
+            errors["shipment_code"] = "Shipment code: 4-40 characters, A-Z, 0-9 and '-' only."
+        bid = v_choice(form, "batch_id", "Batch", errors, set(batches))
+        dest = v_choice(form, "destination_id", "Destination", errors, {str(r["custodian_id"]) for r in destinations})
+        carrier = v_choice(form, "carrier_id", "Carrier", errors, {str(r["org_id"]) for r in carriers})
+        dep = v_datetime(form, "planned_departure", "Planned departure", errors)
+        arr = v_datetime(form, "planned_arrival", "Planned arrival", errors)
+        if dep and arr and arr <= dep:
+            errors["planned_arrival"] = "Planned arrival must be after the planned departure."
+        if not errors:
+            try:
+                # Lock the batch, then re-check it: two users cannot plan the same batch at once.
+                q("SELECT 1 FROM batches WHERE batch_id = %s FOR UPDATE", (bid,))
+                batch = next((r for r in q(SHIPPABLE_SQL) if str(r["batch_id"]) == bid), None)
+                vehicle = batch and q("""SELECT v.custodian_id, v.name FROM custodians v
+                                         WHERE v.org_id = %s AND v.custodian_kind = 'vehicle'
+                                           AND EXISTS (SELECT 1 FROM sensors s WHERE s.custodian_id = v.custodian_id
+                                                       AND s.class_code = %s AND s.is_active)
+                                         ORDER BY v.capacity_units >= %s DESC, v.custodian_id LIMIT 1""",
+                                      (carrier, batch["class_code"], batch["quantity"]), one=True)
+                storage = batch and q("""SELECT 1 AS ok FROM sensors WHERE custodian_id = %s AND class_code = %s
+                                         AND is_active LIMIT 1""", (dest, batch["class_code"]), one=True)
+                if not batch:
+                    errors["batch_id"] = "This batch is no longer available to ship."
+                elif not vehicle:
+                    errors["carrier_id"] = f"This carrier has no {batch['class_code']} vehicle."
+                elif not storage:
+                    errors["destination_id"] = f"This facility has no {batch['class_code']} storage."
+                if errors:
+                    get_db().rollback()
+                else:
+                    ship = q("""INSERT INTO shipments (shipment_code, carrier_id, origin_facility_id,
+                                       destination_facility_id, planned_departure, planned_arrival, created_by)
+                                VALUES (%s, %s, %s, %s, %s::timestamp AT TIME ZONE 'Asia/Kolkata',
+                                        %s::timestamp AT TIME ZONE 'Asia/Kolkata', app_user_id())
+                                RETURNING shipment_id""",
+                             (code, carrier, batch["holder_id"], dest, dep.isoformat(), arr.isoformat()), one=True)
+                    q("INSERT INTO shipment_batches (shipment_id, batch_id) VALUES (%s, %s)", (ship["shipment_id"], bid))
+                    q("""INSERT INTO shipment_legs (shipment_id, leg_no, from_facility_id, to_facility_id, vehicle_id)
+                         VALUES (%s, 1, %s, %s, %s)""",
+                      (ship["shipment_id"], batch["holder_id"], dest, vehicle["custodian_id"]))
+                    get_db().commit()
+                    carrier_name = next(r["name"] for r in carriers if str(r["org_id"]) == carrier)
+                    flash(f"Shipment {code} created for batch {batch['batch_code']}. {carrier_name} "
+                          f"({vehicle['name']}) can now record the handoffs.", "success")
+                    return redirect(url_for("dashboard"))
+            except psycopg2.Error as e:
+                get_db().rollback()
+                if e.pgcode == "23505":
+                    errors["shipment_code"] = "This shipment code already exists."
+                else:
+                    errors["form"] = friendly_db_error(e)
+    return render_template("shipment_form.html", batches=list(batches.values()), destinations=destinations,
+                           carriers=carriers, form=form, errors=errors, departure=now.strftime("%Y-%m-%dT%H:%M"),
+                           arrival=(now + dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"))
+
+
+# --------------------------------------------------------------------------- form 3: custody handoff
+def sync_shipment(leg_id):
+    """Bring leg times and shipment status in step with the recorded handoffs (same transaction)."""
+    q("""UPDATE shipment_legs l SET departed_at = x.departed, arrived_at = x.arrived
+         FROM (SELECT g.leg_id,
+                      min(h.handoff_at) FILTER (WHERE h.to_custodian_id = g.vehicle_id) AS departed,
+                      CASE WHEN count(DISTINCT h.batch_id) FILTER (WHERE h.to_custodian_id = g.to_facility_id)
+                                = (SELECT count(*) FROM shipment_batches sb WHERE sb.shipment_id = g.shipment_id)
+                           THEN max(h.handoff_at) FILTER (WHERE h.to_custodian_id = g.to_facility_id) END AS arrived
+               FROM shipment_legs g JOIN custody_handoffs h ON h.leg_id = g.leg_id
+               WHERE g.shipment_id = (SELECT shipment_id FROM shipment_legs WHERE leg_id = %s)
+               GROUP BY g.leg_id) x
+         WHERE l.leg_id = x.leg_id""", (leg_id,))
+    q("""UPDATE shipments s
+         SET status = CASE WHEN (SELECT bool_and(l.arrived_at IS NOT NULL) FROM shipment_legs l
+                                 WHERE l.shipment_id = s.shipment_id) THEN 'delivered' ELSE 'in_transit' END
+         WHERE s.shipment_id = (SELECT shipment_id FROM shipment_legs WHERE leg_id = %s)""", (leg_id,))
+
+
 PENDING_SQL = """
 WITH cur AS (
   SELECT DISTINCT ON (h.batch_id) h.batch_id, h.to_custodian_id AS holder
@@ -349,6 +461,9 @@ WHERE (cur.holder = l.from_facility_id AND NOT EXISTS
    OR cur.holder = l.vehicle_id AND EXISTS
          (SELECT 1 FROM custody_handoffs x WHERE x.batch_id = b.batch_id AND x.leg_id = l.leg_id
                                             AND x.to_custodian_id = l.vehicle_id)
+       AND NOT EXISTS          -- one vehicle can serve several legs: skip legs already completed
+         (SELECT 1 FROM custody_handoffs x WHERE x.batch_id = b.batch_id AND x.leg_id = l.leg_id
+                                            AND x.to_custodian_id = l.to_facility_id)
 ORDER BY s.shipment_code, l.leg_no, b.batch_code
 LIMIT 200"""
 
@@ -359,7 +474,7 @@ def new_handoff():
     pending = q(PENDING_SQL)
     options = {f"{r['batch_id']}:{r['leg_id']}:{r['from_id']}:{r['to_id']}": r for r in pending}
     form, errors = request.form, {}
-    now = dt.datetime.now().replace(second=0, microsecond=0)
+    now = dt.datetime.now().replace(microsecond=0)          # keep seconds: quick successive handoffs stay in order
     if request.method == "POST":
         key = v_choice(form, "move", "Pending move", errors, set(options))
         cond = v_choice(form, "condition_ok", "Package condition", errors, {"yes", "no"})
@@ -383,6 +498,7 @@ def new_handoff():
                 row = q("SELECT register_handoff(%s, %s, %s, %s, %s::timestamp AT TIME ZONE 'Asia/Kolkata', %s, %s) AS id",
                         (m["batch_id"], m["from_id"], m["to_id"], m["leg_id"], when.isoformat(),
                          cond == "yes", notes or None), one=True)
+                sync_shipment(m["leg_id"])
                 get_db().commit()
                 flash(f"Handoff {row['id']} recorded: {m['batch_code']} {m['from_name']} -> {m['to_name']} "
                       f"(sealed in ledger).", "success")
@@ -391,10 +507,10 @@ def new_handoff():
                 get_db().rollback()
                 errors["form"] = friendly_db_error(e)
     return render_template("handoff_form.html", pending=pending, form=form, errors=errors,
-                           now=now.strftime("%Y-%m-%dT%H:%M"))
+                           now=now.strftime("%Y-%m-%dT%H:%M:%S"))
 
 
-# --------------------------------------------------------------------------- form 3: quarantine / release
+# --------------------------------------------------------------------------- form 4: quarantine / release
 @app.route("/quarantine", methods=["GET", "POST"])
 @login_required("inspector", "admin")
 def quarantine():

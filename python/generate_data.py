@@ -17,6 +17,7 @@ Tampering scenarios (run AFTER a normal load, as superuser):
   python generate_data.py --tamper edit_and_rehash   # change content AND recompute its hash
   python generate_data.py --tamper delete_block      # delete a block
   python generate_data.py --tamper edit_source       # change custody_handoffs, ledger untouched
+  python generate_data.py --tamper edit_payload --batch AUR-DEMO-001   # attack one chosen batch
   python generate_data.py --untamper                 # undo the last scenario
 """
 import argparse
@@ -570,7 +571,7 @@ def _load_state():
     return None
 
 
-def tamper(conn, scenario):
+def tamper(conn, scenario, batch_code=None):
     """Apply one tamper scenario; the original rows are saved to out/tamper_state.json for --untamper."""
     if _load_state():
         sys.exit("A tamper scenario is still active -- run --untamper first.")
@@ -582,6 +583,16 @@ def tamper(conn, scenario):
     cur.execute("""SELECT block_no FROM ledger WHERE event_type='CUSTODY_HANDOFF' AND block_no >= %s
                    ORDER BY block_no LIMIT 1""", (max_block // 3,))
     target = cur.fetchone()[0]
+    if batch_code:                                    # aim at one batch: prefer a handoff reported as damaged
+        cur.execute("""SELECT l.block_no FROM ledger l
+                       JOIN custody_handoffs h ON h.handoff_id = l.entity_id
+                       JOIN batches b ON b.batch_id = h.batch_id
+                       WHERE l.event_type = 'CUSTODY_HANDOFF' AND b.batch_code = %s
+                       ORDER BY h.condition_ok, l.block_no DESC LIMIT 1""", (batch_code.upper(),))
+        row = cur.fetchone()
+        if not row:
+            sys.exit(f"No sealed handoff found for batch {batch_code}.")
+        target = row[0]
     cur.execute("SELECT row_to_json(l)::jsonb FROM ledger l WHERE block_no=%s", (target,))
     ledger_row = cur.fetchone()[0]
     handoff_id = ledger_row["entity_id"]
@@ -643,13 +654,14 @@ def untamper(conn):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tamper", choices=["edit_payload", "edit_and_rehash", "delete_block", "edit_source"])
+    ap.add_argument("--batch", help="with --tamper: attack this batch's handoff, e.g. AUR-DEMO-001")
     ap.add_argument("--untamper", action="store_true")
     ap.add_argument("--seed", type=int, default=SEED)
     args = ap.parse_args()
 
     conn = connect()
     if args.tamper:
-        tamper(conn, args.tamper)
+        tamper(conn, args.tamper, args.batch)
         return
     if args.untamper:
         untamper(conn)

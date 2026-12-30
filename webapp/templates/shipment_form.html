@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>New shipment</h1>
+<form method="post" class="card form">
+  <p class="muted">Plan a direct trip from the manufacturing plant to a hospital or clinic. The batch, route and vehicle are
+  saved in <b>one transaction</b>; the carrier then records the custody handoffs (load, deliver).</p>
+  {% if errors.form %}<div class="flash error">{{ errors.form }}</div>{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <label for="batch_id">Batch to send *</label>
+  <select id="batch_id" name="batch_id" required class="wide {{ 'invalid' if errors.batch_id }}">
+    <option value="">-- choose --</option>
+    {% for b in batches %}
+    <option value="{{ b.batch_id }}" {{ 'selected' if form.batch_id == b.batch_id|string }}>{{ b.batch_code }} · {{ b.product }} ({{ b.class_code }}) · {{ b.quantity }} units · at {{ b.holder }}</option>
+    {% endfor %}
+  </select>
+  {% if batches %}<div class="help">Only unexpired batches still at the plant and not already on a shipment are listed.</div>
+  {% else %}<div class="help">No batches are ready to ship. <a href="{{ url_for('new_batch') }}">Register a batch</a> first.</div>{% endif %}
+  {% if errors.batch_id %}<div class="err">{{ errors.batch_id }}</div>{% endif %}
+
+  <div class="grid">
+    <div>
+      <label for="shipment_code">Shipment code *</label>
+      <input id="shipment_code" name="shipment_code" value="{{ form.shipment_code or '' }}" required maxlength="40"
+             pattern="[A-Za-z0-9-]{4,40}" placeholder="e.g. SHP-DEMO-001" class="{{ 'invalid' if errors.shipment_code }}">
+      <div class="help">4-40 characters: A-Z, 0-9 and '-'. Must be unique.</div>
+      {% if errors.shipment_code %}<div class="err">{{ errors.shipment_code }}</div>{% endif %}
+    </div>
+    <div>
+      <label for="destination_id">Deliver to *</label>
+      <select id="destination_id" name="destination_id" required class="{{ 'invalid' if errors.destination_id }}">
+        <option value="">-- choose --</option>
+        {% for d in destinations %}
+        <option value="{{ d.custodian_id }}" {{ 'selected' if form.destination_id == d.custodian_id|string }}>{{ d.name }} ({{ d.facility_type }})</option>
+        {% endfor %}
+      </select>
+      {% if errors.destination_id %}<div class="err">{{ errors.destination_id }}</div>{% endif %}
+    </div>
+    <div>
+      <label for="carrier_id">Carrier *</label>
+      <select id="carrier_id" name="carrier_id" required class="{{ 'invalid' if errors.carrier_id }}">
+        <option value="">-- choose --</option>
+        {% for c in carriers %}
+        <option value="{{ c.org_id }}" {{ 'selected' if form.carrier_id == c.org_id|string }}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+      <div class="help">A vehicle with the right temperature class is assigned automatically.</div>
+      {% if errors.carrier_id %}<div class="err">{{ errors.carrier_id }}</div>{% endif %}
+    </div>
+    <div>
+      <label for="planned_departure">Planned departure (IST) *</label>
+      <input id="planned_departure" name="planned_departure" type="datetime-local" required
+             value="{{ form.planned_departure or departure }}" class="{{ 'invalid' if errors.planned_departure }}">
+      {% if errors.planned_departure %}<div class="err">{{ errors.planned_departure }}</div>{% endif %}
+    </div>
+    <div>
+      <label for="planned_arrival">Planned arrival (IST) *</label>
+      <input id="planned_arrival" name="planned_arrival" type="datetime-local" required
+             value="{{ form.planned_arrival or arrival }}" class="{{ 'invalid' if errors.planned_arrival }}">
+      {% if errors.planned_arrival %}<div class="err">{{ errors.planned_arrival }}</div>{% endif %}
+    </div>
+  </div>
+  <button class="btn primary">Create shipment</button>
+</form>
+{% endblock %}

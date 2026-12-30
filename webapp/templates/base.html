@@ -12,7 +12,8 @@
   {% if me %}
   <nav>
     <a href="{{ url_for('dashboard') }}">Dashboard</a>
-    {% if my_role in ('manufacturer', 'admin') %}<a href="{{ url_for('new_batch') }}">Register batch</a>{% endif %}
+    {% if my_role in ('manufacturer', 'admin') %}<a href="{{ url_for('new_batch') }}">Register batch</a>
+      <a href="{{ url_for('new_shipment') }}">New shipment</a>{% endif %}
     {% if my_role in ('transporter', 'admin') %}<a href="{{ url_for('new_handoff') }}">Record handoff</a>{% endif %}
     {% if my_role in ('inspector', 'admin') %}<a href="{{ url_for('quarantine') }}">Quarantine</a>
       <a href="{{ url_for('ledger') }}">Ledger</a>{% endif %}
