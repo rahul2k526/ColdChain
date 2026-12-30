@@ -54,6 +54,9 @@ select.wide { font-size:14px; }
 .answer { white-space:pre-wrap; line-height:1.55; margin:0; } .scroll { overflow-x:auto; }
 pre.sql { background:#f1f3f4; border-radius:6px; padding:12px 14px; font-size:12.5px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.sim-chart { width:100%; height:auto; display:block; } .sim-chart text { font-size:11px; fill:var(--muted); }
+.sim-chart .band { fill:#e6f4ea; } .sim-chart polyline { fill:none; stroke:#80868b; stroke-width:1.5; }
+.sim-chart circle { fill:var(--good); } .sim-chart circle.bad { fill:var(--bad); }
 /* live map: dark, full screen */
 .map-page { color-scheme:dark; background:#0b1220; color:#e6ecf5; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
 .map-page footer { display:none; }
@@ -89,6 +92,7 @@ pre.sql { background:#f1f3f4; border-radius:6px; padding:12px 14px; font-size:12
 .map-track input { padding:0; margin:0; display:block; background:none; border:0; accent-color:#60a5fa; }
 .map-page :focus-visible { outline:2px solid #60a5fa; outline-offset:2px; }
 @media (max-width:760px) {
+  .two.sim { grid-template-columns:1fr; }
   .map-page .topbar { flex-wrap:wrap; gap:8px 14px; } .map-page nav { flex-wrap:wrap; gap:6px 12px; }
   .map-legend, #listbox { display:none; } .map-side { left:12px; right:12px; width:auto; top:auto; bottom:40px; max-height:70%; } #detail { max-height:none; background:#111b2e; }
   .map-bar { flex-wrap:wrap; padding:10px 12px; } .map-track { order:-1; flex-basis:100%; } .map-clock { left:12px; top:10px; } .map-note { left:12px; right:12px; }

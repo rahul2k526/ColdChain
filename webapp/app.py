@@ -496,11 +496,20 @@ def new_handoff():
         if not errors:
             m = options[key]
             try:
+                # Simulated readings can put the last handoff ahead of the real clock: continue from there.
+                last = q("""SELECT max(handoff_at) AT TIME ZONE 'Asia/Kolkata' AS at FROM custody_handoffs
+                            WHERE batch_id = %s""", (m["batch_id"],), one=True)["at"]
+                if last and last >= now and when <= last:
+                    when = last + dt.timedelta(minutes=1)
                 row = q("SELECT register_handoff(%s, %s, %s, %s, %s::timestamp AT TIME ZONE 'Asia/Kolkata', %s, %s) AS id",
                         (m["batch_id"], m["from_id"], m["to_id"], m["leg_id"], when.isoformat(),
                          cond == "yes", notes or None), one=True)
                 sync_shipment(m["leg_id"])
+                saved = q("SELECT handoff_at AT TIME ZONE 'Asia/Kolkata' AS at FROM custody_handoffs WHERE handoff_id = %s",
+                          (row["id"],), one=True)["at"]
                 get_db().commit()
+                if saved > now + dt.timedelta(minutes=5):
+                    flash(f"Time set to {saved:%d %b %H:%M} to follow the simulated sensor readings.", "warning")
                 flash(f"Handoff {row['id']} recorded: {m['batch_code']} {m['from_name']} -> {m['to_name']} "
                       f"(sealed in ledger).", "success")
                 return redirect(url_for("new_handoff"))
@@ -509,6 +518,70 @@ def new_handoff():
                 errors["form"] = friendly_db_error(e)
     return render_template("handoff_form.html", pending=pending, form=form, errors=errors,
                            now=now.strftime("%Y-%m-%dT%H:%M:%S"))
+
+
+# --------------------------------------------------------------------------- sensor simulator
+# Batches held by the user's own organization (admins: all). simulate_readings() checks this again.
+HELD_SQL = """
+SELECT b.batch_id, b.batch_code, p.name AS product, c.name AS holder,
+       tc.min_temp_c::float AS lo, tc.max_temp_c::float AS hi
+FROM batches b
+JOIN products p             ON p.product_id = b.product_id
+JOIN temperature_classes tc ON tc.class_code = p.class_code
+JOIN custodians c           ON c.custodian_id = current_custodian(b.batch_id)
+WHERE b.status IN ('active','in_transit','delivered')
+  AND (%s OR c.org_id = (SELECT org_id FROM app_users WHERE username = current_user))
+ORDER BY b.batch_id DESC"""
+
+
+def simulator_chart(state):
+    """Pixel positions for the small temperature chart (drawn as SVG in the template)."""
+    pts = state["readings"]
+    if not pts:
+        return None
+    lo = min([state["lo"]] + [p["temp"] for p in pts])
+    hi = max([state["hi"]] + [p["temp"] for p in pts])
+    y = lambda t: round(150 - (t - lo) / (hi - lo) * 135, 1)
+    step = 380 / max(len(pts) - 1, 1)
+    return {"top": y(state["hi"]), "bottom": y(state["lo"]),
+            "points": [dict(p, x=round(45 + i * step, 1), y=y(p["temp"])) for i, p in enumerate(pts)]}
+
+
+@app.route("/simulator", methods=["GET", "POST"])
+@login_required("manufacturer", "transporter", "admin")
+def simulator():
+    batches = q(HELD_SQL, (session["role"] == "admin",))
+    form, errors, state = request.form, {}, None
+    chosen = (request.values.get("batch_id") or "").strip()
+    if request.method == "POST":
+        bid = v_choice(form, "batch_id", "Batch", errors, {str(b["batch_id"]) for b in batches})
+        n = v_int(form, "count", "Number of readings", errors, 1, 24)
+        try:
+            temp = round(float(form.get("temperature") or ""), 2)
+            if not -100 <= temp <= 80:
+                errors["temperature"] = "Temperature must be between -100 and 80 °C."
+        except ValueError:
+            errors["temperature"] = "Temperature must be a number."
+        if not errors:
+            try:
+                hit = q("SELECT simulate_readings(%s, %s, %s) AS n", (bid, temp, n), one=True)["n"]
+                get_db().commit()
+                if hit > 1:
+                    flash(f"{hit} batches were quarantined: every batch in the same storage went over its limit.", "warning")
+                return redirect(url_for("simulator", batch_id=bid))
+            except psycopg2.Error as e:
+                get_db().rollback()
+                errors["form"] = friendly_db_error(e)
+    if re.fullmatch(r"[0-9]{1,9}", chosen):
+        try:
+            state = q("SELECT simulator_state(%s) AS s", (chosen,), one=True)["s"]
+            state["code"] = q("SELECT batch_code FROM batches WHERE batch_id = %s", (chosen,), one=True)["batch_code"]
+        except psycopg2.Error as e:
+            get_db().rollback()
+            state = None
+            errors.setdefault("form", friendly_db_error(e))
+    return render_template("simulator.html", batches=batches, form=form, errors=errors, chosen=chosen,
+                           state=state, chart=state and simulator_chart(state))
 
 
 # --------------------------------------------------------------------------- form 4: quarantine / release

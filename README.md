@@ -23,6 +23,7 @@ data, trains the models, and verifies the ledger independently.
 | Bonus: Merkle root anchored on Ganache | `python/anchor_ganache.py` |
 | Ask AI: plain-English questions, permissions enforced by the database | `webapp/ai_copilot.py`, `sql/09_ai_copilot.sql`, `sql/tests/test_ai_copilot.sql` |
 | Live map with time replay, per-user trips | `webapp/static/map.js`, `sql/10_live_map.sql`, `sql/tests/test_live_map.sql` |
+| Sensor simulator: type readings, see the rules react | `webapp/templates/simulator.html`, `sql/11_sensor_simulator.sql`, `sql/tests/test_sensor_simulator.sql` |
 | Web front end: forms, security, validation (Flask) | `webapp/app.py`, `webapp/templates/`, `webapp/ui_tests.py` |
 | Report outline, viva Q&A | `docs/report_outline.md`, `docs/viva_questions.md` |
 | Report components (PDF): DFD, normalization, forms/security/validation | `docs/DFD.pdf`, `docs/Normalization.pdf`, `docs/Component8.pdf` |
@@ -196,6 +197,26 @@ the next confirmed temperature excursion. Click a marker (or a trip in the list)
 * Manufacturers and transporters see only their own trips; inspectors and admins see all.
 * It needs no internet: the outline is drawn in the page and is simplified, not survey-accurate.
 * On a database created before this feature, run `sql/10_live_map.sql` once as `postgres` (no data is changed).
+
+## Sensor simulator
+
+The **Sensor simulator** page stands in for the missing hardware. Choose a batch you hold, type a temperature and a number
+of readings (15 minutes apart), and the normal rules react at once.
+
+| Readings out of range | Result |
+|---|---|
+| none | in range |
+| 1 | odd reading, possibly a sensor fault |
+| 2 or more in a row | confirmed excursion, sealed in the ledger |
+| total time above the product's allowance | batch quarantined, handoff refused until an inspector releases it |
+
+* Only the current holder can add readings: the manufacturer at its own plant, the transporter in its own vehicle.
+  Admins can use any batch. The database enforces this, not only the page.
+* Typed readings are marked with the user (`sensor_readings.entered_by`); real sensor readings have no user there.
+* Every batch in the same vehicle or storage shares the sensor, so all of them are affected.
+* Simulated time starts now and runs ahead of the clock (at most 3 days). Later handoffs there follow it.
+* The ledger is permanent, so use a new batch for each demo.
+* On a database created before this feature, run `sql/11_sensor_simulator.sql` once as `postgres` (existing rows are not changed).
 
 ## Ask AI (optional, needs an OpenAI key and internet)
 
